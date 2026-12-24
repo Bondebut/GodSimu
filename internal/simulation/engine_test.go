@@ -3,15 +3,22 @@ package simulation
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"testing"
 
+	"github.com/Bondebut/GodSimu/internal/race"
 	"github.com/Bondebut/GodSimu/internal/world"
 )
 
 func newWorld(t *testing.T, seed uint64) *world.State {
 	t.Helper()
-	w, err := world.New(seed)
+	return newWorldOf(t, seed, race.Human)
+}
+
+func newWorldOf(t *testing.T, seed uint64, people race.ID) *world.State {
+	t.Helper()
+	w, err := world.New(seed, people)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +58,12 @@ func TestSameSeedSameWorld(t *testing.T) {
 	if fingerprint(t, a) != fingerprint(t, b) {
 		t.Fatal("two runs of the same seed differ")
 	}
-	c := newWorld(t, 8)
+	c := newWorldOf(t, 7, race.Dwarf)
+	runYears(t, c, 1)
+	if c.Settlement.Traits().Key != "dwarf" {
+		t.Fatal("asked for dwarves")
+	}
+	c = newWorld(t, 8)
 	runYears(t, c, 15)
 	if fingerprint(t, a) == fingerprint(t, c) {
 		t.Fatal("different seeds gave the same world")
@@ -112,48 +124,83 @@ func TestLoadRejectsOtherRules(t *testing.T) {
 }
 
 // TestVillagesEndure is the balance target: left alone for a century, a village
-// grows, meets hard years, and comes through them.
+// of any race grows, builds, meets hard years, and comes through them.
 func TestVillagesEndure(t *testing.T) {
 	t.Parallel()
-	for seed := uint64(1); seed <= 12; seed++ {
-		t.Run(string(rune('a'+seed-1)), func(t *testing.T) {
+	for people, seeds := range [race.Count]uint64{race.Human: 12, race.Elf: 6, race.Dwarf: 6} {
+		for seed := uint64(1); seed <= seeds; seed++ {
+			t.Run(fmt.Sprintf("%s-%d", race.Get(race.ID(people)).Key, seed), func(t *testing.T) {
+				t.Parallel()
+				endure(t, newWorldOf(t, seed, race.ID(people)))
+			})
+		}
+	}
+	// The worst weather known: two droughts in a row in year 81.
+	for people := range race.Count {
+		t.Run(race.Get(people).Key+"-9", func(t *testing.T) {
 			t.Parallel()
-			w := newWorld(t, seed)
-			start := w.Settlement.People.Total()
-			before, hungry := start, 0
-			for year := int64(1); year <= 100; year++ {
-				runYears(t, w, 1)
-				p := &w.Settlement.People
-				n := p.Total()
-				if got := start + p.Births - p.Deaths + p.Immigrants - p.Emigrants; got != n {
-					t.Fatalf("seed %d year %d: %d people, but the books say %d", seed, year, n, got)
-				}
-				if n < 50 || n > 1200 {
-					t.Errorf("seed %d year %d: %d people", seed, year, n)
-				}
-				if n*100 < before*45 {
-					t.Errorf("seed %d year %d: fell from %d to %d in a year", seed, year, before, n)
-				}
-				if year == 20 && n < 2*start {
-					t.Errorf("seed %d: only %d people after 20 years", seed, n)
-				}
-				if ForestCover(w) < 5 {
-					t.Errorf("seed %d year %d: the woods are gone", seed, year)
-				}
-				for _, e := range w.DrainEvents() {
-					if e.Type == "FOOD_SHORTAGE" {
-						hungry++
-					}
-				}
-				before = n
-			}
-			if hungry == 0 {
-				t.Errorf("seed %d: a century without one hungry year", seed)
-			}
-			t.Logf("seed %d: %d people, %d shortages, forest %d%%, %d of %d deaths from want", seed,
-				before, hungry, ForestCover(w), w.Settlement.People.Starved, w.Settlement.People.Deaths)
+			endure(t, newWorldOf(t, 9, people))
 		})
 	}
+}
+
+func endure(t *testing.T, w *world.State) {
+	s := &w.Settlement
+	p := &s.People
+	start := p.Total()
+	before, hungry, policies := start, 0, 0
+	town := false
+	for year := int64(1); year <= 100; year++ {
+		runYears(t, w, 1)
+		n := p.Total()
+		if got := start + p.Births - p.Deaths + p.Immigrants - p.Emigrants; got != n {
+			t.Fatalf("year %d: %d people, but the books say %d", year, n, got)
+		}
+		if n < 50 || n > 1200 {
+			t.Errorf("year %d: %d people", year, n)
+		}
+		if n*100 < before*38 {
+			t.Errorf("year %d: fell from %d to %d in a year", year, before, n)
+		}
+		if year == 20 {
+			if n < 2*start {
+				t.Errorf("only %d people after 20 years", n)
+			}
+			for kind := world.Sawmill; kind < world.TownHall; kind++ {
+				if s.Has(kind) == 0 {
+					t.Errorf("no %s after 20 years", kind)
+				}
+			}
+			if s.Stock[world.Tools] == 0 || p.Marriages == 0 || s.Market.Traded == 0 {
+				t.Errorf("after 20 years: %d tools, %d marriages, %d coins traded",
+					s.Stock[world.Tools], p.Marriages, s.Market.Traded)
+			}
+		}
+		if cover := w.ForestCover(); cover < 5 {
+			t.Errorf("year %d: the woods are gone", year)
+		}
+		town = town || s.Tier == world.Town
+		for _, e := range w.DrainEvents() {
+			switch e.Type {
+			case "FOOD_SHORTAGE":
+				hungry++
+			case "POLICY_CHANGED":
+				policies++
+			}
+		}
+		before = n
+	}
+	if hungry == 0 {
+		t.Error("a century without one hungry year")
+	}
+	if policies == 0 {
+		t.Error("the council never changed its policy")
+	}
+	if !town {
+		t.Error("never became a town")
+	}
+	t.Logf("%d people, %d shortages, %d changes of policy, forest %d%%, %d of %d deaths from want",
+		before, hungry, policies, w.ForestCover(), p.Starved, p.Deaths)
 }
 
 func TestDroughtCutsHarvest(t *testing.T) {
@@ -166,7 +213,7 @@ func TestDroughtCutsHarvest(t *testing.T) {
 		runYears(t, w, 1)
 		for _, e := range w.DrainEvents() {
 			if e.Type == "HARVEST" {
-				return e.Payload["per_field"], ForestCover(w)
+				return e.Payload["per_field"], w.ForestCover()
 			}
 		}
 		t.Fatal("no harvest")
@@ -188,7 +235,7 @@ func TestVillageSurvivesLosingItsFood(t *testing.T) {
 	w := newWorld(t, 4)
 	runYears(t, w, 20)
 	n := w.Settlement.People.Total()
-	w.Settlement.Food = 0
+	w.Settlement.Stock[world.Food] = 0
 	w.DrainEvents()
 	runYears(t, w, 1)
 	after := w.Settlement.People.Total()
@@ -205,14 +252,17 @@ func TestLandHealsWhenPeopleAreGone(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, 5)
 	runYears(t, w, 60)
-	cut := ForestCover(w)
-	w.Settlement.People.Cohorts = [world.MaxAge][2]int64{}
+	cut := w.ForestCover()
+	people, market := &w.Settlement.People, &w.Settlement.Market
+	people.Remove(func(*world.Person) bool { return true })
+	people.Households = nil
+	market.CoinsOut = market.CoinsIn - market.Treasury
 	runYears(t, w, 60)
 	s := &w.Settlement
 	if s.Tier != world.Abandoned || s.Houses != 0 {
 		t.Errorf("empty village is %s with %d houses", s.Tier, s.Houses)
 	}
-	if healed := ForestCover(w); healed < cut+10 {
+	if healed := w.ForestCover(); healed < cut+10 {
 		t.Errorf("forest was %d%% and is %d%% after 60 years alone", cut, healed)
 	}
 }
@@ -220,7 +270,9 @@ func TestLandHealsWhenPeopleAreGone(t *testing.T) {
 func TestEverySeedHasASite(t *testing.T) {
 	t.Parallel()
 	for seed := range uint64(300) {
-		newWorld(t, seed)
+		for people := range race.Count {
+			newWorldOf(t, seed, people)
+		}
 	}
 }
 

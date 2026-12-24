@@ -10,6 +10,9 @@ import (
 const (
 	// TreeGrowth is the yearly growth rate of a sparse wood, per thousand.
 	TreeGrowth = 100
+	// Tended is how much faster the woods in reach grow while the council
+	// protects them and people plant and thin, per thousand.
+	Tended = 1500
 	// SeedPerYear is what a fully wooded neighbour seeds onto a tile, milli-units.
 	SeedPerYear = 1500
 	// SoilRest is the share of lost fertility a resting tile regains per year,
@@ -51,7 +54,7 @@ func growForest(w *world.State) {
 		for x := range w.Width {
 			t := w.At(x, y)
 			limit := t.TreeCap()
-			if limit == 0 || t.Field || t.Houses > 0 {
+			if limit == 0 || t.Field || t.Built() {
 				continue
 			}
 			var around int64
@@ -63,6 +66,10 @@ func growForest(w *world.State) {
 			room := (limit - t.Trees) * world.One / limit
 			grown := t.Trees * TreeGrowth / 1000 * room / world.One
 			seeded := SeedPerYear * around / world.One * room / world.One
+			if t.Biome == world.Forest && w.Settlement.Council.Conserve &&
+				world.Distance(w.Settlement.X, w.Settlement.Y, x, y) <= world.Reach {
+				grown, seeded = grown*Tended/1000, seeded*Tended/1000
+			}
 			t.Trees = min(t.Trees+(grown+seeded)*vigour/world.One/stepsPerYear, limit)
 			if t.Trees > Overgrown {
 				t.Cleared = false

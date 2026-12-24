@@ -1,0 +1,139 @@
+package council
+
+import (
+	"cmp"
+	"slices"
+
+	"github.com/Bondebut/GodSimu/internal/economy"
+	"github.com/Bondebut/GodSimu/internal/world"
+)
+
+// wanted is how many people the council would like in each job. Workshops and
+// woodcutting are filled by the worth of the work until the policy's share of
+// workers is used up, and the rest work for food.
+func wanted(w *world.State) world.Hands {
+	s := &w.Settlement
+	plan := economy.Plan(s)
+	workers := s.Workforce() / world.One
+
+	// Work per day, in milli-worker-days, that would keep each store supplied.
+	var need, slots world.Hands
+	flow := func(good world.Good) int64 {
+		gap := max(plan.Target[good]-s.Stock[good], 0)
+		return plan.Use[good]/world.DaysPerYear + gap/90
+	}
+	need[world.Woodcutter] = flow(world.Wood) * world.One / (economy.WoodPerDay * 8 / 10)
+	slots[world.Woodcutter] = workers
+	for i := range s.Buildings {
+		b := &s.Buildings[i]
+		r := &economy.Recipes[b.Kind]
+		if r.Make == 0 {
+			continue
+		}
+		slots[r.Job] += economy.Blueprints[b.Kind].Slots
+		amount := flow(r.Out)
+		if r.Out == world.Tools {
+			amount = plan.Use[r.Out] / world.DaysPerYear
+		}
+		need[r.Job] += amount * r.Work / r.Make * world.One / b.Efficiency()
+	}
+	slots[world.Builder] = workers
+	need[world.Builder] = workers * 20
+	if s.Project.Kind != world.NoBuilding || s.Houses*world.BedsPerHouse < s.People.Total() {
+		need[world.Builder] = workers * 60
+	}
+	if s.Has(world.MarketPlace) > 0 {
+		slots[world.Merchant] = workers
+		need[world.Merchant] = s.People.Total() * world.One / economy.PerMerchant
+	}
+
+	value := economy.DayValue(s)
+	order := []world.Job{world.Woodcutter, world.Builder, world.Miner, world.Sawyer, world.Smith, world.Merchant}
+	slices.SortStableFunc(order, func(a, b world.Job) int { return cmp.Compare(value[b], value[a]) })
+	var out world.Hands
+	budget := workers * workshopShare[s.Council.Policy] / world.One
+	for _, job := range order {
+		out[job] = min((need[job]+world.One-1)/world.One, slots[job], budget)
+		budget -= out[job]
+		workers -= out[job]
+	}
+	// Better foragers, such as elves, live more from the woods.
+	out[world.Forager] = workers * s.Traits().Forage / world.One * 15 / 100
+	out[world.Farmer] = workers - out[world.Forager]
+	return out
+}
+
+// assign gives newcomers and the young a job, then lets a few people move to
+// where they are wanted. Children take up a parent's trade.
+func assign(s *world.Settlement) {
+	p, r := &s.People, s.Traits()
+	var have world.Hands
+	for i := range p.Persons {
+		have[p.Persons[i].Job]++
+	}
+	open := func(job world.Job) int64 { return s.Council.Wanted[job] - have[job] }
+	value := economy.DayValue(s)
+	// best is the job short of hands whose work is worth most.
+	best := func() world.Job {
+		pick := world.NoJob
+		for job := world.Farmer; job < world.JobCount; job++ {
+			if open(job) > 0 && (pick == world.NoJob || value[job] > value[pick]) {
+				pick = job
+			}
+		}
+		return pick
+	}
+	move := func(n *world.Person, job world.Job, skill int64) {
+		have[n.Job]--
+		have[job]++
+		n.Job, n.Skill = job, skill
+	}
+
+	for i := range p.Persons {
+		n := &p.Persons[i]
+		switch able := r.Ability(n.Age) > 0; {
+		case !able && n.Job != world.NoJob:
+			move(n, world.NoJob, 0) // too old to work
+		case able && n.Job == world.NoJob:
+			job, skill := world.NoJob, int64(0)
+			for _, id := range [...]int64{n.Father, n.Mother} {
+				if parent := p.Person(id); job == world.NoJob && parent != nil && parent.Job != world.NoJob {
+					job, skill = parent.Job, parent.Skill/2
+				}
+			}
+			if job == world.NoJob || open(job) < -s.Council.Wanted[job]/10 {
+				job, skill = best(), 0
+			}
+			if job == world.NoJob {
+				job = world.Farmer
+			}
+			move(n, job, skill)
+		}
+	}
+
+	moves := max(int64(len(p.Persons))*Movers/world.One, 1)
+	if s.Has(world.TownHall) > 0 {
+		moves *= 2
+	}
+	// The least skilled leave the most crowded trades first.
+	order := make([]int, len(p.Persons))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(p.Persons[a].Skill, p.Persons[b].Skill) })
+	for _, i := range order {
+		if moves == 0 {
+			break
+		}
+		n := &p.Persons[i]
+		if n.Job == world.NoJob || open(n.Job) >= 0 {
+			continue
+		}
+		job := best()
+		if job == world.NoJob {
+			break
+		}
+		move(n, job, 0)
+		moves--
+	}
+}

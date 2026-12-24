@@ -14,6 +14,8 @@ const (
 	StreamClimate
 	StreamPopulation
 	StreamMigration
+	StreamPeople
+	StreamMarriage
 )
 
 // NewRand returns the generator for one stream at one tick. It depends only on
@@ -39,19 +41,5 @@ func (r *Rand) Intn(n int64) int64 { return int64(r.next() % uint64(n)) }
 // Between returns a number in [lo, hi].
 func (r *Rand) Between(lo, hi int64) int64 { return lo + r.Intn(hi-lo+1) }
 
-// PerBillion is the unit in which Binomial takes probabilities.
+// PerBillion is the unit of small daily chances.
 const PerBillion = 1_000_000_000
-
-// Binomial counts how many of n people an event happens to.
-func (r *Rand) Binomial(n, perBillion int64) int64 {
-	if perBillion <= 0 {
-		return 0
-	}
-	var hits int64
-	for i := int64(0); i < n; i++ {
-		if r.Intn(PerBillion) < perBillion {
-			hits++
-		}
-	}
-	return hits
-}

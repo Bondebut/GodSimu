@@ -1,0 +1,168 @@
+// Package council is the village's own government. Every month it weighs up its
+// policy, picks the next public building and guides people into jobs. It does
+// not order anyone to do a day's work.
+package council
+
+import (
+	"context"
+
+	"github.com/Bondebut/GodSimu/internal/economy"
+	"github.com/Bondebut/GodSimu/internal/world"
+)
+
+const (
+	// Steady is how attractive the balanced policy always is.
+	Steady = 400
+	// Margin is how much better another policy must look before the council
+	// changes its mind, and MinTerm the days it waits unless people go hungry.
+	Margin  = 100
+	MinTerm = 90
+
+	// ProtectBelow and ProtectUntil are the forest cover, in percent, at which
+	// the council starts and stops protecting the woods.
+	ProtectBelow = 50
+	ProtectUntil = 65
+
+	// Movers is the share of the workers who can change jobs in a month, per
+	// thousand. A town hall doubles it.
+	Movers = 50
+)
+
+// workshopShare is the most workers, per thousand, the council wants outside
+// food work.
+var workshopShare = [world.PolicyCount]int64{world.Balanced: 350, world.FoodFirst: 200, world.Industry: 500}
+
+type System struct{}
+
+func (System) Name() string    { return "council" }
+func (System) Interval() int64 { return world.DaysPerMonth * world.TicksPerDay }
+
+func (System) Execute(_ context.Context, w *world.State) error {
+	s := &w.Settlement
+	if s.Tier == world.Abandoned {
+		return nil
+	}
+	review(w)
+	protectWoods(w)
+	planProject(w)
+	s.Council.Wanted = wanted(w)
+	assign(s)
+	return nil
+}
+
+// Utilities scores each policy by how badly it is needed now.
+func Utilities(w *world.State) [world.PolicyCount]int64 {
+	s := &w.Settlement
+	lasts, wait := w.FoodOutlook()
+	secure := world.Ramp(lasts*world.One/max(wait, 1), 800, 1400)
+	if wait == 0 {
+		secure = world.One
+	}
+	u := [world.PolicyCount]int64{world.Balanced: Steady, world.FoodFirst: world.One - secure}
+	if s.Hungry {
+		u[world.FoodFirst] += 300
+	}
+	if s.People.Total() >= economy.Blueprints[world.Sawmill].People {
+		u[world.Industry] = (world.One - s.ToolCover()) * 700 / world.One * secure / world.One * s.Traits().Craft / world.One
+		// Workshops are no use without wood to burn in them.
+		fuel := s.People.Total() * economy.WinterFuel
+		u[world.Industry] = u[world.Industry] * min(s.Stock[world.Wood]*world.One/fuel, world.One) / world.One
+	}
+	return u
+}
+
+// review changes the policy when another is clearly better, and records why.
+func review(w *world.State) {
+	s := &w.Settlement
+	c := &s.Council
+	if c.Fixed || w.Day()-c.Since < MinTerm && !s.Hungry && w.Tick > 0 {
+		return
+	}
+	u := Utilities(w)
+	best := c.Policy
+	for p := range u {
+		if u[p] > u[best] {
+			best = world.Policy(p)
+		}
+	}
+	if best == c.Policy || u[best] < u[c.Policy]+Margin {
+		return
+	}
+	w.Emit("POLICY_CHANGED", map[string]int64{
+		"from": int64(c.Policy), "to": int64(best),
+		"balanced": u[world.Balanced], "food": u[world.FoodFirst], "industry": u[world.Industry],
+	})
+	c.Policy, c.Since = best, w.Day()
+}
+
+// protectWoods also turns settlers away while there is too little to go round.
+func protectWoods(w *world.State) {
+	s := &w.Settlement
+	c := &s.Council
+	cover := w.ForestCover()
+	lasts, wait := w.FoodOutlook()
+	c.Closed = c.Policy == world.FoodFirst && lasts*10 < wait*13 || s.Stock[world.Wood] < s.People.Total()*economy.WinterFuel/3
+	switch {
+	case !c.Conserve && cover < ProtectBelow && !s.Hungry:
+		c.Conserve = true
+		w.Emit("WOODS_PROTECTED", map[string]int64{"forest_percent": cover})
+	case c.Conserve && (cover >= ProtectUntil || s.Hungry):
+		c.Conserve = false
+		w.Emit("WOODS_OPENED", map[string]int64{"forest_percent": cover})
+	}
+}
+
+// planProject picks the public building wanted most. Hungry people start none.
+func planProject(w *world.State) {
+	s := &w.Settlement
+	if s.Project.Started || s.Hungry {
+		return
+	}
+	s.Project = world.Project{}
+	best := int64(0)
+	for k := range economy.Blueprints {
+		kind := world.BuildingKind(k)
+		if kind == world.NoBuilding || !possible(s, kind) {
+			continue
+		}
+		if score := urgency(s, kind); score > best {
+			best = score
+			s.Project.Kind = kind
+		}
+	}
+}
+
+// possible reports whether the goods the building is made of can be had here.
+func possible(s *world.Settlement, kind world.BuildingKind) bool {
+	cost := &economy.Blueprints[kind].Cost
+	return (cost[world.Planks] == 0 || s.Has(world.Sawmill) > 0) && (cost[world.Stone] == 0 || s.Has(world.Quarry) > 0)
+}
+
+// urgency compares the people a building would serve with those it takes to
+// justify one. It is zero when there is no call for it.
+func urgency(s *world.Settlement, kind world.BuildingKind) int64 {
+	want := economy.Blueprints[kind].People
+	people := s.People.Total()
+	has := s.Has(kind)
+	switch kind {
+	case world.Granary:
+		// One for every 300 people.
+		people -= has * 300
+		if s.Council.Policy == world.FoodFirst {
+			want = want * 3 / 4
+		}
+	case world.Mine, world.Kiln, world.Smelter, world.Smithy:
+		if s.Council.Policy == world.Industry {
+			want = want * 3 / 4
+		}
+		fallthrough
+	default:
+		if has > 0 {
+			return 0
+		}
+	}
+	if people < want {
+		return 0
+	}
+	return people * world.One / want
+}

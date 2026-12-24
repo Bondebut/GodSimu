@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 
+	"github.com/Bondebut/GodSimu/internal/race"
 	"github.com/Bondebut/GodSimu/internal/simulation"
 	"github.com/Bondebut/GodSimu/internal/world"
 )
@@ -29,6 +30,8 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 	fs := flag.NewFlagSet("simulation", flag.ContinueOnError)
 	seed := fs.Uint64("seed", 1, "world seed")
 	years := fs.Int64("years", 50, "world years to run")
+	people := fs.String("race", "human", "who settles a new world: human, elf or dwarf")
+	policy := fs.String("policy", "", "hold the council to one policy: balanced, food or industry; auto lets it choose again")
 	load := fs.String("load", "", "continue from this save instead of a new world")
 	save := fs.String("save", "", "write the final world here")
 	events := fs.String("events", "", "write every event here, one JSON object per line")
@@ -44,10 +47,18 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 	if *load != "" {
 		w, err = world.Load(*load)
 	} else {
-		w, err = world.New(*seed)
+		var id race.ID
+		if id, err = race.Parse(*people); err == nil {
+			w, err = world.New(*seed, id)
+		}
 	}
 	if err != nil {
 		return err
+	}
+	if *policy != "" {
+		if err := w.Settlement.Council.Hold(*policy, w.Day()); err != nil {
+			return err
+		}
 	}
 
 	var log *json.Encoder
@@ -66,8 +77,8 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 	}
 
 	engine := simulation.New()
-	fmt.Fprintf(out, "%s, seed %d\n", w.Settlement.Name, w.Seed)
-	fmt.Fprintln(out, "year  people  born  died  starved  in  out  houses  food(days)  wood  forest%  notes")
+	fmt.Fprintf(out, "%s, seed %d, %s\n", w.Settlement.Name, w.Seed, w.Settlement.Traits().Key)
+	fmt.Fprintln(out, "year  people  families  born  died  starved   in  out  houses  food(days)  wood  tools  forest%  crafts%  policy    notes")
 	for range *years {
 		before, year := w.Settlement.People, w.Year()
 		var notes string
@@ -87,6 +98,10 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 					notes += " drought"
 				case "FOOD_SHORTAGE":
 					notes += " hunger"
+				case "BUILDING_DONE":
+					notes += " +" + world.BuildingKind(e.Payload["building"]).String()
+				case "BUILDING_LOST":
+					notes += " -" + world.BuildingKind(e.Payload["building"]).String()
 				case "TIER_CHANGED":
 					notes += " " + world.Tier(e.Payload["to"]).String()
 				}
@@ -97,10 +112,22 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 		}
 		s := &w.Settlement
 		p := &s.People
-		fmt.Fprintf(out, "%4d  %6d  %4d  %4d  %7d  %2d  %3d  %6d  %10d  %4d  %7d %s\n",
-			year, p.Total(), p.Births-before.Births, p.Deaths-before.Deaths, p.Starved-before.Starved,
+		var workers, crafts int64
+		for i := range p.Persons {
+			switch p.Persons[i].Job {
+			case world.NoJob:
+				continue
+			case world.Farmer, world.Forager:
+			default:
+				crafts++
+			}
+			workers++
+		}
+		fmt.Fprintf(out, "%4d  %6d  %8d  %4d  %4d  %7d  %3d  %3d  %6d  %10d  %4d  %5d  %7d  %7d  %-8s %s\n",
+			year, p.Total(), len(p.Households), p.Births-before.Births, p.Deaths-before.Deaths, p.Starved-before.Starved,
 			p.Immigrants-before.Immigrants, p.Emigrants-before.Emigrants, s.Houses,
-			s.Food/max(s.DailyNeed(), 1), s.Wood/world.One, simulation.ForestCover(w), notes)
+			s.Stock[world.Food]/max(s.DailyNeed(), 1), s.Stock[world.Wood]/world.One, s.Stock[world.Tools]/world.One,
+			w.ForestCover(), crafts*100/max(workers, 1), s.Council.Policy, notes)
 	}
 
 	if *save != "" {

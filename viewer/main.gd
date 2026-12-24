@@ -9,7 +9,24 @@ const TIERS := {
 	"abandoned": "ร้าง", "outpost": "จุดตั้งถิ่นฐาน", "village": "หมู่บ้าน", "town": "เมือง",
 }
 const TIER_BY_NUMBER := ["abandoned", "outpost", "village", "town"]
-const LOG_LINES := 7
+const LOG_LINES := 6
+const RACES := {"human": "มนุษย์", "elf": "เอลฟ์", "dwarf": "คนแคระ"}
+const POLICIES := {"balanced": "สมดุล", "food": "อาหารมาก่อน", "industry": "เน้นอุตสาหกรรม"}
+const POLICY_BY_NUMBER := ["balanced", "food", "industry"]
+const JOBS := {
+	"farmer": "ชาวนา", "forager": "หาของป่า", "woodcutter": "คนตัดไม้", "builder": "ช่างก่อสร้าง",
+	"miner": "คนงานเหมือง", "sawyer": "ช่างเลื่อย", "smith": "ช่างโลหะ", "merchant": "พ่อค้า",
+	"none": "เด็กและผู้สูงอายุ",
+}
+const JOB_BY_NUMBER := ["none", "farmer", "forager", "woodcutter", "builder", "miner", "sawyer", "smith", "merchant"]
+const GOODS := ["อาหาร", "ไม้", "หิน", "ไม้แปรรูป", "แร่เหล็ก", "ถ่าน", "เหล็ก", "เครื่องมือ"]
+const BUILDINGS := {
+	"sawmill": "โรงเลื่อย", "quarry": "บ่อหิน", "granary": "ยุ้งฉาง", "market": "ตลาด", "mine": "เหมืองเหล็ก",
+	"kiln": "เตาเผาถ่าน", "smelter": "โรงหลอม", "smithy": "โรงตีเหล็ก", "town_hall": "ศาลากลาง",
+}
+const BUILDING_BY_NUMBER := [
+	"none", "sawmill", "quarry", "granary", "market", "mine", "kiln", "smelter", "smithy", "town_hall",
+]
 
 @onready var world: Node2D = $World
 @onready var camera: Camera2D = $Camera
@@ -25,6 +42,10 @@ var touches := {}
 var stats: Label
 var title: Label
 var journal: Label
+var economy: PanelContainer
+var goods: GridContainer
+var jobs: GridContainer
+var family: Label
 var slider: HSlider
 var play_button: Button
 var speed_button: Button
@@ -55,7 +76,7 @@ func _load(path: String) -> String:
 	if file == null:
 		return "เปิดไฟล์ไม่ได้: %s" % path
 	var data = JSON.parse_string(file.get_as_text())
-	if not data is Dictionary or data.get("version") != 1 or data.get("frames", []).is_empty():
+	if not data is Dictionary or data.get("version") != 2 or data.get("frames", []).is_empty():
 		return "ไฟล์นี้ไม่ใช่บันทึกโลกที่หน้าจอนี้อ่านได้: %s" % path
 	replay = data
 	return ""
@@ -88,14 +109,37 @@ func show_frame(index: int) -> void:
 	var month := day % int(replay.days_per_year) / 30
 	world.show_month(month, frame.drought)
 	slider.set_value_no_signal(index)
-	title.text = "%s · %s\nปีที่ %d %s%s" % [
-		replay.name, TIERS[frame.tier], day / int(replay.days_per_year) + 1, SEASONS[month / 3],
+	title.text = "%s · %s%s\nปีที่ %d %s%s" % [
+		replay.name, TIERS[frame.tier], RACES[replay.race], day / int(replay.days_per_year) + 1, SEASONS[month / 3],
 		" · ภัยแล้ง" if frame.drought else "",
 	]
-	stats.text = "ประชากร  %d คน\nบ้าน  %d หลัง\nอาหารพออีก  %d วัน\nไม้ในคลัง  %d\nป่ารอบหมู่บ้าน  %d%%\nอุณหภูมิ  %d°C" % [
-		frame.population, frame.houses, frame.food_days, frame.wood, frame.forest, frame.temperature,
-	]
+	stats.text = "\n".join([
+		"ประชากร  %d คน" % frame.population,
+		"ครอบครัว  %d · บ้าน  %d หลัง" % [frame.families, frame.houses],
+		"อาหารพออีก  %d วัน" % frame.food_days,
+		"ป่ารอบหมู่บ้าน  %d%%%s" % [frame.forest, " (อนุรักษ์)" if frame.conserve else ""],
+		"อุณหภูมิ  %d°C" % frame.temperature,
+		"นโยบาย  %s" % POLICIES[frame.policy],
+		"กำลังสร้าง  %s" % (BUILDINGS[frame.building] if frame.has("building") else "-"),
+		"คลังหมู่บ้าน  %d เหรียญ" % frame.treasury,
+	])
+	_show_economy(frame)
 	journal.text = _journal(index)
+
+
+func _show_economy(frame: Dictionary) -> void:
+	for i in GOODS.size():
+		(goods.get_child(i * 3 + 4) as Label).text = str(int(frame.stock[i]))
+		(goods.get_child(i * 3 + 5) as Label).text = "%.2f" % (frame.prices[i] / 1000.0)
+	for i in JOB_BY_NUMBER.size():
+		(jobs.get_child(i * 2 + 1) as Label).text = str(int(frame.jobs[i]))
+	if frame.has("leading"):
+		var f: Dictionary = frame.leading
+		family.text = "ครอบครัวที่มั่งคั่งที่สุด: %s\n%d คน · %d เหรียญ · หัวหน้าเป็น%s" % [
+			f.name, f.members, f.coins, JOBS[f.job] if f.job != "none" else "ผู้สูงอายุ",
+		]
+	else:
+		family.text = ""
 
 
 ## The latest events up to this frame, newest first.
@@ -123,6 +167,11 @@ func _describe(event: Dictionary) -> String:
 		"FOOD_SHORTAGE_ENDED": return "พ้นภาวะอาหารขาดแคลน"
 		"FAMILIES_ARRIVED": return "ครอบครัวใหม่ย้ายเข้า %d คน" % p.people
 		"PEOPLE_LEFT": return "ย้ายหนีความอดอยาก %d คน" % p.people
+		"BUILDING_DONE": return "สร้าง%sเสร็จ" % BUILDINGS[BUILDING_BY_NUMBER[int(p.building)]]
+		"BUILDING_LOST": return "%sพังลง" % BUILDINGS[BUILDING_BY_NUMBER[int(p.building)]]
+		"POLICY_CHANGED": return "สภาเปลี่ยนนโยบายเป็น%s" % POLICIES[POLICY_BY_NUMBER[int(p.to)]]
+		"WOODS_PROTECTED": return "สภาสั่งอนุรักษ์ป่า เหลือ %d%%" % p.forest_percent
+		"WOODS_OPENED": return "สภาเลิกอนุรักษ์ป่า"
 		"TIER_CHANGED": return "กลายเป็น%s" % TIERS[TIER_BY_NUMBER[int(p.to)]]
 	return event.event_type
 
@@ -216,12 +265,21 @@ func _build_ui() -> void:
 	journal = Label.new()
 	journal.custom_minimum_size.x = 300
 	journal.add_theme_font_size_override("font_size", 15)
-	root.add_child(_panel(journal, Control.SIZE_SHRINK_END, Control.SIZE_SHRINK_BEGIN))
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_SHRINK_END
+	right.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	right.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	right.add_theme_constant_override("separation", 8)
+	right.add_child(_panel(journal, Control.SIZE_FILL, Control.SIZE_SHRINK_BEGIN))
+	economy = _economy_panel()
+	right.add_child(economy)
+	root.add_child(right)
 
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 12)
 	play_button = _button("หยุด", _toggle_play)
 	speed_button = _button("เร็ว x1", _cycle_speed)
+	var economy_button := _button("เศรษฐกิจ", func(): economy.visible = not economy.visible)
 	slider = HSlider.new()
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -230,7 +288,47 @@ func _build_ui() -> void:
 	bar.add_child(play_button)
 	bar.add_child(speed_button)
 	bar.add_child(slider)
+	bar.add_child(economy_button)
 	root.add_child(_panel(bar, Control.SIZE_FILL, Control.SIZE_SHRINK_END))
+
+
+## Stock and price of every good, how many work in each job, and the family doing
+## best.
+func _economy_panel() -> PanelContainer:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	goods = _grid(3, ["สินค้า", "ในคลัง", "ราคา (เหรียญ)"])
+	for good in GOODS:
+		_cells(goods, [good, "", ""])
+	jobs = _grid(4, [])
+	for job in JOB_BY_NUMBER:
+		_cells(jobs, [JOBS[job], ""])
+	family = Label.new()
+	family.add_theme_font_size_override("font_size", 14)
+	for part in [goods, HSeparator.new(), jobs, HSeparator.new(), family]:
+		box.add_child(part)
+	return _panel(box, Control.SIZE_FILL, Control.SIZE_SHRINK_BEGIN)
+
+
+func _grid(columns: int, headings: Array) -> GridContainer:
+	var grid := GridContainer.new()
+	grid.columns = columns
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 0)
+	_cells(grid, headings)
+	return grid
+
+
+## Adds one row: a name, then numbers aligned to the right.
+func _cells(grid: GridContainer, texts: Array) -> void:
+	for i in texts.size():
+		var label := Label.new()
+		label.text = texts[i]
+		label.add_theme_font_size_override("font_size", 14)
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if i > 0:
+			label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		grid.add_child(label)
 
 
 func _panel(content: Control, across: int, down: int) -> PanelContainer:

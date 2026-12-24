@@ -6,6 +6,7 @@ import (
 	"context"
 	"sort"
 
+	"github.com/Bondebut/GodSimu/internal/economy"
 	"github.com/Bondebut/GodSimu/internal/world"
 )
 
@@ -26,22 +27,28 @@ const (
 	SoilUse = 40
 	// ReserveDays is the food wanted in store when the next harvest comes in.
 	ReserveDays = 150
+	// LeanReserve is the same under a food-first policy.
+	LeanReserve = 210
 	// SpoilPerYear is the share of stored food lost in a year, per thousand.
 	SpoilPerYear = 100
 	// MaxPlanted is the most farmland sown in one year, per thousand. The rest
 	// lies fallow.
 	MaxPlanted = 500
-	// CommonWood is the share of the woods, per thousand, that villagers will
-	// not clear for fields unless they are hungry.
-	CommonWood   = 600
-	LastWoodland = 300 // what they leave even then
+	// ConserveMore is added to the share of the woods, per thousand, that is
+	// never cleared while the council protects them.
+	ConserveMore = 150
+	LastWoodland = 400 // what hungry villagers leave
+	// ToolYield is the extra crop when every worker has a tool, per thousand.
+	ToolYield = 200
+	// GranaryHolds is the food one granary keeps dry, milli-rations, and
+	// GranarySaves the share of its spoilage avoided, per thousand.
+	GranaryHolds = 60_000 * world.One
+	GranarySaves = 600
 
 	// LeastRation is the smallest meal anyone will accept while food remains,
 	// per thousand.
 	LeastRation = 550
 
-	// ForagePerDay is the rations a worker finds in a day in untouched woods.
-	ForagePerDay = 3
 	// ForageTile is what one fully wooded tile yields per day in summer,
 	// milli-rations.
 	ForageTile = 300
@@ -49,15 +56,14 @@ const (
 	// milli-rations. Drought does not touch it.
 	FishTile = 800
 
-	// WoodPerDay is the wood a worker cuts next to the village, milli-units.
-	WoodPerDay = 500
-	// KeepStanding is the wood woodcutters leave on a tile, unless freezing.
-	KeepStanding = 250 * world.One
+	// KeepStanding is the wood woodcutters leave on a tile.
+	KeepStanding = 400 * world.One
+	// KeepMore is what they leave while the council protects the woods.
+	KeepMore = 550 * world.One
+	// KeepSeed is what even freezing people leave, so that the woods come back.
+	KeepSeed = 150 * world.One
 
-	HouseWood = 40 * world.One // milli-units
-	HouseWork = 60 * world.One // milli-worker-days
-	// HouseRepair is the wood each house needs per month, milli-units.
-	HouseRepair   = 80
+	HouseWork     = 60 * world.One // milli-worker-days
 	housesPerTile = 10
 
 	well = 1_000_000 // full nutrition or warmth
@@ -78,9 +84,13 @@ func (System) Execute(_ context.Context, w *world.State) error {
 	}
 	if newDay && w.DayOfYear()%world.DaysPerMonth == 0 {
 		loseEmptyHouse(w)
+		maintain(w)
 	}
 	if s.Tier == world.Abandoned {
 		return nil
+	}
+	if newDay {
+		countHands(s)
 	}
 	work(w)
 	eat(w)
@@ -131,16 +141,19 @@ func planFields(w *world.State) {
 	if s.Tier == world.Abandoned {
 		return
 	}
-	need := s.DailyNeed()
+	need, reserve := s.DailyNeed(), int64(ReserveDays)
+	if s.Council.Policy == world.FoodFirst {
+		reserve = LeanReserve
+	}
 	forage := s.ForageLast * 8 / 10
-	left := max(s.Food+forage/2-need*200, 0)
-	wanted := need*(world.DaysPerYear+ReserveDays)*105/100 - left - forage
+	left := max(s.Stock[world.Food]+forage/2-need*200, 0)
+	wanted := need*(world.DaysPerYear+reserve)*105/100 - left - forage
 	count := max((wanted+f.YieldGuess-1)/f.YieldGuess, 0)
 	// Harvest is the tightest season for hands.
 	count = min(count, s.Workforce()*world.DaysPerSeason*85/100/(HarvestWork*world.One))
 
 	var woodland, wooded int64
-	eachTileInReach(w, func(_ int, t *world.Tile, _ int64) {
+	w.EachInReach(func(_ int, t *world.Tile, _ int64) {
 		if t.Biome == world.Forest {
 			woodland++
 			if !t.Cleared {
@@ -148,16 +161,19 @@ func planFields(w *world.State) {
 			}
 		}
 	})
-	common := int64(CommonWood)
-	if s.Hungry {
+	common := s.Traits().KeepWoods
+	switch {
+	case s.Hungry:
 		common = LastWoodland
+	case s.Council.Conserve:
+		common += ConserveMore
 	}
 	mayClear := wooded - woodland*common/1000
 
 	var plots []plot
 	var farmland int64
-	eachTileInReach(w, func(i int, t *world.Tile, dist int64) {
-		if t.Biome != world.Grassland && t.Biome != world.Forest || t.Houses > 0 {
+	w.EachInReach(func(i int, t *world.Tile, dist int64) {
+		if t.Biome != world.Grassland && t.Biome != world.Forest || t.Built() {
 			return
 		}
 		if t.Biome == world.Grassland || t.Cleared {
@@ -220,9 +236,10 @@ func ripen(w *world.State) {
 	}
 	growth := f.Growth / (2 * world.DaysPerSeason)
 	care := UntendedYield + (world.One-UntendedYield)*f.TendDone/f.TendNeed
+	tools := world.One + ToolYield*w.Settlement.ToolCover()/world.One // iron ploughs cut deeper
 	for i := range w.Tiles {
 		if t := &w.Tiles[i]; t.Field {
-			f.Crop += FieldYield * t.Soil * growth / world.One * care / world.One
+			f.Crop += FieldYield * t.Soil * growth / world.One * care / world.One * tools / world.One
 			t.Soil = max(t.Soil-SoilUse, 0)
 		}
 	}
@@ -237,48 +254,13 @@ func closeHarvest(w *world.State) {
 	perField := f.Gathered / f.Fields
 	w.Emit("HARVEST", map[string]int64{
 		"fields": f.Fields, "food": f.Gathered / world.One,
-		"per_field": perField / world.One, "store": w.Settlement.Food / world.One,
+		"per_field": perField / world.One, "store": w.Settlement.Stock[world.Food] / world.One,
 	})
 	// Expectations follow the last few years, and never fall to nothing.
 	f.YieldGuess = max((f.YieldGuess*3+perField)/4, 300*world.One)
 	for i := range w.Tiles {
 		w.Tiles[i].Field = false
 	}
-}
-
-// work shares out one tick of labour.
-func work(w *world.State) {
-	s := &w.Settlement
-	total := s.Workforce() / world.TicksPerDay
-	left := total
-	take := func(want, share int64) int64 {
-		got := world.Clamp(min(want, total*share/world.One), 0, left)
-		left -= got
-		return got
-	}
-	l := world.Labour{}
-	wild, canFind := foraging(w)
-	hungry := s.Food < s.DailyNeed()*30
-
-	// Hungry people look for food first, except that the harvest is food.
-	if hungry && w.Season() != world.Autumn {
-		l.Forage = take(canFind, 600)
-	}
-	l.Farm = take(farmDemand(w), 850)
-	l.Wood = take(woodDemand(w), 400)
-	l.Build = take(buildDemand(s), 300)
-	l.Forage += take(canFind-l.Forage, world.One)
-	l.Idle = left
-	s.Labour = l
-
-	farm(w, l.Farm)
-	if canFind > 0 {
-		found := l.Forage * ForagePerDay * wild / world.One
-		s.Food += found
-		s.ForageYear += found
-	}
-	cutWood(w, l.Wood)
-	build(w, l.Build)
 }
 
 // farmDemand asks for enough hands to finish the season's work a little early.
@@ -311,7 +293,7 @@ func farm(w *world.State, labour int64) {
 		}
 		f.HarvestDone += labour
 		gathered := f.Crop * f.HarvestDone / f.HarvestNeed
-		s.Food += gathered - f.Gathered
+		s.Stock[world.Food] += gathered - f.Gathered
 		f.Gathered = gathered
 	}
 }
@@ -320,7 +302,7 @@ func farm(w *world.State, labour int64) {
 // that would strip them of everything they offer this tick.
 func foraging(w *world.State) (richness, labour int64) {
 	var trees, best, fish int64
-	eachTileInReach(w, func(_ int, t *world.Tile, _ int64) {
+	w.EachInReach(func(_ int, t *world.Tile, _ int64) {
 		switch t.Biome {
 		case world.Forest:
 			trees += t.Trees
@@ -340,104 +322,58 @@ func foraging(w *world.State) (richness, labour int64) {
 	}
 	density := trees * world.One / max(best, 1) * season / world.One
 	richness = max((game*density+fish*world.One)/full, 1)
-	return richness, offered * world.One / (ForagePerDay * richness)
-}
-
-// woodTarget is the store the settlement wants: fuel for a year, repairs, and
-// timber for the next houses.
-func woodTarget(s *world.Settlement) int64 {
-	return s.People.Total()*3*world.One + s.Houses*HouseRepair*world.MonthsPerYear + 3*HouseWood
+	return richness, offered * world.One / (economy.ForagePerDay * richness)
 }
 
 // keepTimber stores wood from cleared land up to the target. The rest is burnt
 // where it fell.
 func keepTimber(s *world.Settlement, felled int64) {
-	s.Wood += world.Clamp(woodTarget(s)-s.Wood, 0, felled)
+	lack := economy.Plan(s).Target[world.Wood] - s.Stock[world.Wood]
+	s.Stock[world.Wood] += world.Clamp(lack, 0, felled)
 }
 
-func woodDemand(w *world.State) int64 {
-	s := &w.Settlement
-	lack := woodTarget(s) - s.Wood
+func woodDemand(s *world.Settlement) int64 {
+	lack := economy.Plan(s).Target[world.Wood] - s.Stock[world.Wood]
 	if lack <= 0 {
 		return 0
 	}
 	// Aim to close the gap in about two months.
-	return lack*world.One/WoodPerDay/(60*world.TicksPerDay) + 1
+	return lack*world.One/economy.WoodPerDay/(60*world.TicksPerDay) + 1
 }
 
-// cutWood fells the nearest trees, so the edge of the forest moves away from the
-// village.
+// cutWood fells the nearest stand that can fill the tick's work, so the edge of
+// the forest moves away from the village. When every stand is thin it takes the
+// fullest.
 func cutWood(w *world.State, labour int64) {
 	if labour <= 0 {
 		return
 	}
 	s := &w.Settlement
 	keep := int64(KeepStanding)
-	if s.People.Warmth < well/2 {
-		keep = 0
+	if s.Council.Conserve {
+		keep = KeepMore
 	}
-	nearest, best := -1, int64(0)
-	eachTileInReach(w, func(i int, t *world.Tile, dist int64) {
+	if s.People.Warmth < well/2 {
+		keep = KeepSeed
+	}
+	haul := labour * economy.WoodPerDay / world.One
+	pick, best, spare := -1, int64(0), int64(0)
+	w.EachInReach(func(i int, t *world.Tile, dist int64) {
 		if t.Biome != world.Forest || t.Trees <= keep {
 			return
 		}
-		if nearest < 0 || dist < best {
-			nearest, best = i, dist
+		has := min(t.Trees-keep, haul)
+		if has > spare || has == spare && dist < best {
+			pick, best, spare = i, dist, has
 		}
 	})
-	if nearest < 0 {
+	if pick < 0 {
 		return
 	}
-	t := &w.Tiles[nearest]
 	// Every tile of walking costs 3% of the day.
-	cut := labour * WoodPerDay / world.One * (world.One - best*30/world.One) / world.One
-	cut = min(cut, t.Trees-keep)
-	t.Trees -= cut
-	s.Wood += cut
-}
-
-// buildDemand keeps a little spare room for growing families.
-func buildDemand(s *world.Settlement) int64 {
-	n := s.People.Total()
-	if s.Houses*world.BedsPerHouse >= n+n/20+world.BedsPerHouse {
-		return 0
-	}
-	if s.HouseWork == 0 && s.Wood < HouseWood {
-		return 0
-	}
-	return HouseWork - s.HouseWork
-}
-
-func build(w *world.State, labour int64) {
-	if labour <= 0 {
-		return
-	}
-	s := &w.Settlement
-	if s.HouseWork == 0 {
-		s.Wood -= HouseWood
-	}
-	s.HouseWork += labour
-	if s.HouseWork < HouseWork {
-		return
-	}
-	s.HouseWork = 0
-	site, best := -1, int64(0)
-	eachTileInReach(w, func(i int, t *world.Tile, dist int64) {
-		if t.Biome == world.Water || t.Biome == world.Mountain || t.Field || t.Houses >= housesPerTile {
-			return
-		}
-		if site < 0 || dist < best {
-			site, best = i, dist
-		}
-	})
-	if site < 0 {
-		return
-	}
-	t := &w.Tiles[site]
-	keepTimber(s, t.Trees)
-	t.Trees = 0
-	t.Houses++
-	s.Houses++
+	cut := min(haul*(world.One-best*30/world.One)/world.One, spare)
+	w.Tiles[pick].Trees -= cut
+	s.Stock[world.Wood] += cut
 }
 
 // eat feeds everyone for one tick, on short rations when the store looks thin.
@@ -447,8 +383,9 @@ func eat(w *world.State) {
 	if need == 0 {
 		return
 	}
-	meal := min(need*ration(w)/world.One, s.Food)
-	s.Food -= meal
+	meal := min(need*ration(w)/world.One, s.Stock[world.Food])
+	s.Stock[world.Food] -= meal
+	s.Market.Eaten += meal
 	p := &s.People
 	p.Nutrition += (meal*well/need - p.Nutrition) / (30 * world.TicksPerDay)
 
@@ -456,7 +393,7 @@ func eat(w *world.State) {
 	switch {
 	case !s.Hungry && p.Nutrition < 850_000:
 		s.Hungry = true
-		w.Emit("FOOD_SHORTAGE", map[string]int64{"food": s.Food / world.One, "daily_need": s.DailyNeed() / world.One})
+		w.Emit("FOOD_SHORTAGE", map[string]int64{"food": s.Stock[world.Food] / world.One, "daily_need": s.DailyNeed() / world.One})
 	case s.Hungry && p.Nutrition > 920_000:
 		s.Hungry = false
 		w.Emit("FOOD_SHORTAGE_ENDED", map[string]int64{"population": p.Total()})
@@ -466,22 +403,9 @@ func eat(w *world.State) {
 // ration is the share of a full meal handed out. Villagers see a lean year
 // coming, and spread what they have over the days it has to last.
 func ration(w *world.State) int64 {
-	s := &w.Settlement
-	f := &s.Farm
-	food, wait := s.Food, w.DaysToHarvest()
-	switch w.Season() {
-	case world.Summer:
-		// The standing crop shows what autumn will bring. If it is failing, the
-		// store has to stretch across next year too.
-		grown := min(f.Growth/(w.DayOfYear()+1), world.One)
-		food += f.Fields * f.YieldGuess * grown / world.One
-		wait += world.DaysPerYear
-	case world.Autumn:
-		food += f.Crop - f.Gathered
-		wait = 3*world.DaysPerYear/2 - w.DayOfYear()
-	}
+	lasts, wait := w.FoodOutlook()
 	// Count on the wild finding a fifth of what is eaten.
-	last := food / max(s.DailyNeed(), 1) * 5 / 4
+	last := lasts * 5 / 4
 	if last >= wait {
 		return world.One
 	}
@@ -496,8 +420,9 @@ func burnFuel(w *world.State) {
 	if need == 0 {
 		return
 	}
-	burnt := min(need, s.Wood)
-	s.Wood -= burnt
+	burnt := min(need, s.Stock[world.Wood])
+	s.Stock[world.Wood] -= burnt
+	s.Market.Burnt += burnt
 	// Cooking alone is not what keeps people warm.
 	comfort := world.One - cold*(need-burnt)/need
 	p.Warmth += (comfort*1000 - p.Warmth) / 10
@@ -505,9 +430,12 @@ func burnFuel(w *world.State) {
 
 func upkeep(w *world.State) {
 	s := &w.Settlement
-	s.Food -= s.Food * SpoilPerYear / 1000 / world.DaysPerYear
+	dry := min(s.Stock[world.Food], s.Has(world.Granary)*GranaryHolds)
+	open := s.Stock[world.Food] - dry*GranarySaves/world.One
+	s.Stock[world.Food] -= open * SpoilPerYear / 1000 / world.DaysPerYear
+	economy.WearTools(s)
 	if w.DayOfYear()%world.DaysPerMonth == 0 {
-		s.Wood = max(s.Wood-s.Houses*HouseRepair, 0)
+		s.Stock[world.Wood] = max(s.Stock[world.Wood]-s.Houses*economy.HouseRepair, 0)
 	}
 }
 
@@ -520,24 +448,11 @@ func loseEmptyHouse(w *world.State) {
 		return
 	}
 	edge, far := -1, int64(-1)
-	eachTileInReach(w, func(i int, t *world.Tile, dist int64) {
+	w.EachInReach(func(i int, t *world.Tile, dist int64) {
 		if t.Houses > 0 && dist > far {
 			edge, far = i, dist
 		}
 	})
 	w.Tiles[edge].Houses--
 	s.Houses--
-}
-
-// eachTileInReach visits the land the villagers can walk to, in a fixed order.
-func eachTileInReach(w *world.State, visit func(i int, t *world.Tile, dist int64)) {
-	s := &w.Settlement
-	const r = world.Reach / world.One
-	for y := max(s.Y-r, 0); y <= min(s.Y+r, w.Height-1); y++ {
-		for x := max(s.X-r, 0); x <= min(s.X+r, w.Width-1); x++ {
-			if d := world.Distance(s.X, s.Y, x, y); d <= world.Reach {
-				visit(y*w.Width+x, w.At(x, y), d)
-			}
-		}
-	}
 }
