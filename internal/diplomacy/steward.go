@@ -23,6 +23,9 @@ const (
 	Mightier = 1500
 	// FairTribute is the most a steward will pay.
 	FairTribute = 150
+	// TruceYears is how long after a war it does not think of turning on the other
+	// again.
+	TruceYears = 12
 	// Blows is the days between a steward's own strikes in a war.
 	Blows = 180
 )
@@ -101,11 +104,12 @@ func approach(g *world.Globe, god, other *world.God) {
 		return
 	}
 	near := slices.ContainsFunc(g.Realm(god.ID), func(a *world.State) bool {
-		return slices.ContainsFunc(g.Realm(other.ID), func(b *world.State) bool { return g.Steps(a.Index, b.Index) <= trade.Farthest })
+		return slices.ContainsFunc(g.Realm(other.ID), func(b *world.State) bool { return trade.Within(g, a, b) })
 	})
 	if !near {
 		return
 	}
+	truce := g.Day() < tie.Truce
 	ask := func(kind world.OfferKind) { _ = Propose(g, god.ID, other.ID, kind, world.Terms{}) }
 	switch tie.Stance {
 	case world.Neutral:
@@ -113,7 +117,7 @@ func approach(g *world.Globe, god, other *world.God) {
 			return slices.ContainsFunc(g.Realm(id), func(w *world.State) bool { return w.Settlement.Has(world.MarketPlace) > 0 })
 		}
 		switch {
-		case tie.Trust <= Wary:
+		case tie.Trust <= Wary && !truce:
 			_ = Declare(g, god.ID, other.ID, world.Rival)
 		case tie.Trust > -100 && markets(god.ID) && markets(other.ID):
 			ask(world.OfferTrade)
@@ -131,7 +135,7 @@ func approach(g *world.Globe, god, other *world.God) {
 		}
 	case world.Rival:
 		switch {
-		case tie.Trust <= Hostile:
+		case tie.Trust <= Hostile && !truce:
 			_ = Declare(g, god.ID, other.ID, world.Enemy)
 		case tie.Trust > Wary/2:
 			ask(world.OfferPeace)

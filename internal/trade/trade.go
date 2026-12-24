@@ -27,6 +27,11 @@ const (
 	Carriage = 250
 	// Farthest is the most borders a caravan will cross.
 	Farthest = 3
+	// ShipLoad is how many times a merchant's load a ship takes, ShipCarriage the
+	// cost of carriage at sea, and ShipTiles how far a ship gets in a day.
+	ShipLoad     = 2
+	ShipCarriage = 60
+	ShipTiles    = 24
 
 	// Spare is the days of food past the next harvest that a town keeps for
 	// itself.
@@ -49,6 +54,7 @@ const (
 var weight = world.Stock{
 	world.Food: 1, world.Wood: 10, world.Stone: 12, world.Planks: 8,
 	world.Ore: 10, world.Charcoal: 6, world.Iron: 10, world.Tools: 5,
+	world.Wine: 4, world.Spice: 1, world.Furs: 3,
 }
 
 // Welcome reports whether two gods let their towns trade.
@@ -69,9 +75,15 @@ func Welcome(g *world.Globe, a, b int) bool {
 // Open reports whether caravans can pass between two regions: both have a market,
 // their gods allow it, and there is a way that avoids hostile land.
 func Open(g *world.Globe, a, b *world.State) bool {
-	if a == b || !a.Settled() || !b.Settled() || g.Steps(a.Index, b.Index) > Farthest ||
+	if a == b || !a.Settled() || !b.Settled() ||
 		a.Settlement.Has(world.MarketPlace) == 0 || b.Settlement.Has(world.MarketPlace) == 0 || !Welcome(g, a.Ruler, b.Ruler) {
 		return false
+	}
+	if !Within(g, a, b) {
+		return false
+	}
+	if Overseas(g, a, b) {
+		return true
 	}
 	// Spread out from a, one border at a time.
 	seen := map[int]bool{a.Index: true}
@@ -92,6 +104,30 @@ func Open(g *world.Globe, a, b *world.State) bool {
 		edge = next
 	}
 	return false
+}
+
+// Within reports whether goods could get from one region to another at all: along
+// the roads, or from harbour to harbour.
+func Within(g *world.Globe, a, b *world.State) bool {
+	if Overseas(g, a, b) {
+		return a.Settlement.Has(world.Harbour) > 0 && b.Settlement.Has(world.Harbour) > 0
+	}
+	return g.Steps(a.Index, b.Index) <= Farthest
+}
+
+// Overseas reports whether the sea lies between two regions.
+func Overseas(g *world.Globe, a, b *world.State) bool {
+	return g.Continent(a.Index) != g.Continent(b.Index)
+}
+
+// journey is the days it takes from one town to another, and what a unit of weight
+// costs on the way.
+func journey(g *world.Globe, a, b *world.State) (days, carriage int64) {
+	far := g.Apart(a, b)
+	if Overseas(g, a, b) {
+		return far/world.One/ShipTiles + 1, far * ShipCarriage / 1_000_000
+	}
+	return far/world.One/TilesPerDay + 1, far * Carriage / 1_000_000
 }
 
 func safe(g *world.Globe, land, traveller int) bool {
@@ -152,11 +188,19 @@ func send(g *world.Globe) {
 				carry[i] += Load
 			}
 		}
+		carry[i] = carry[i] * w.Settlement.Talent(world.Merchant) / world.One
+		if w.Settlement.Has(world.Harbour) > 0 {
+			carry[i] *= ShipLoad
+		}
+		if g.Day() < w.Settlement.Politics.Boycott {
+			carry[i] = 0
+		}
 	}
 	for _, l := range lanes(g) {
 		ship(g, l, carry, orders)
 	}
 	relieve(g, carry)
+	gossip(g)
 	// A year's orders follow the last year of asking.
 	for i, w := range g.Regions {
 		for good := range orders[i] {
@@ -174,15 +218,15 @@ func lanes(g *world.Globe) []lane {
 			if !Open(g, a, b) {
 				continue
 			}
-			far := g.Apart(a, b)
+			days, carriage := journey(g, a, b)
 			for good := range world.GoodCount {
-				here := a.Settlement.Market.Price[good]*(world.One+Handling)/world.One + weight[good]*far*Carriage/1_000_000
+				here := a.Settlement.Market.Price[good]*(world.One+Handling)/world.One + weight[good]*carriage
 				there := b.Settlement.Market.Price[good]
 				if there <= here {
 					continue
 				}
 				out = append(out, lane{
-					from: a, to: b, good: good, days: far/world.One/TilesPerDay + 1,
+					from: a, to: b, good: good, days: days,
 					price: (here + there) / 2, gain: there * world.One / here,
 				})
 			}
@@ -238,7 +282,8 @@ func relieve(g *world.Globe, carry []int64) {
 			if g.Stance(from.Ruler, to.Ruler) != world.Ally || !Open(g, from, to) {
 				continue
 			}
-			l := lane{from: from, to: to, good: world.Food, days: g.Apart(from, to)/world.One/TilesPerDay + 1}
+			days, _ := journey(g, from, to)
+			l := lane{from: from, to: to, good: world.Food, days: days}
 			amount := min(lack(to, world.Food), spare(from, world.Food)*Gift/world.One,
 				(carry[from.Index]+carry[to.Index])/weight[world.Food])
 			if amount >= world.One {
@@ -341,4 +386,21 @@ func earn(g *world.Globe, w *world.State, coins int64) {
 		left -= part
 	}
 	s.Market.Treasury += toll + left
+}
+
+// gossip lets people hear of the arts that the towns they trade with know. What
+// has been heard of is easier to work out.
+func gossip(g *world.Globe) {
+	for _, a := range g.Regions {
+		for _, b := range g.Regions {
+			if !Open(g, a, b) {
+				continue
+			}
+			for art, known := range b.Settlement.Lore.Known {
+				if known {
+					a.Settlement.Lore.Heard[art] = true
+				}
+			}
+		}
+	}
 }

@@ -16,7 +16,7 @@ var tension := Ui.Meter.new("ความตึงเครียด", Color("d9
 var leader := Ui.label("", 14, true)
 var decree := Ui.button("", func(): wished.emit({"do": "decree", "region": region, "zealous": not zealous}), 40, 14)
 var counsel := Ui.label("", 14, true)
-var counsels := Ui.row(6)
+var counsels := Ui.grid(3, [])
 var way := Ui.label("", 15, true)
 var leanings: Array[Ui.Meter] = []
 
@@ -30,6 +30,8 @@ func _ready() -> void:
 		box.add_child(schools[i])
 	for part in [tension, leader, decree, HSeparator.new(), Ui.label("ชี้นำสภา", 18), counsel, counsels, HSeparator.new(), Ui.label("วิวัฒนาการ", 18), way]:
 		box.add_child(part)
+	counsels.add_theme_constant_override("h_separation", 6)
+	counsels.add_theme_constant_override("v_separation", 6)
 	for policy: String in Text.POLICIES:
 		var button := Ui.button(Text.POLICIES[policy], func(): wished.emit({"do": "counsel", "region": region, "policy": policy}), 40, 14)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL

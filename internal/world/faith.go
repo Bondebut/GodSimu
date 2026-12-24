@@ -35,7 +35,7 @@ func (t Tenet) honours(j Job) bool {
 	case Harvest:
 		return j == Farmer
 	case Forge:
-		return j == Miner || j == Sawyer || j == Smith
+		return j == Miner || j == Sawyer || j == Smith || j == Artisan
 	case Mercy:
 		return j == Builder || j == Merchant
 	}

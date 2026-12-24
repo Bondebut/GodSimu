@@ -6,13 +6,14 @@ import (
 
 	"github.com/Bondebut/GodSimu/internal/divine"
 	"github.com/Bondebut/GodSimu/internal/evolution"
+	"github.com/Bondebut/GodSimu/internal/learning"
 	"github.com/Bondebut/GodSimu/internal/race"
 	"github.com/Bondebut/GodSimu/internal/world"
 )
 
 // ViewerVersion changes whenever the viewer has to change to read a Scene or a
 // Frame.
-const ViewerVersion = 5
+const ViewerVersion = 6
 
 // Scene is what stays the same for as long as one region is watched.
 type Scene struct {
@@ -20,7 +21,11 @@ type Scene struct {
 	Region  int `json:"region"`
 	Cols    int `json:"cols"`
 	Rows    int `json:"rows"`
-	You     int `json:"you"` // god
+	// Span is the columns of each continent, or zero if the land is all one, and
+	// Zones the climate of each.
+	Span  int      `json:"span"`
+	Zones []string `json:"zones"`
+	You   int      `json:"you"` // god
 	// Land is the biome of every fourth tile of the whole world, row by row.
 	Land     []int                      `json:"land"`
 	Seed     uint64                     `json:"seed"`
@@ -66,7 +71,10 @@ func NewScene(g *world.Globe, god *world.God, region int) Scene {
 		Version: ViewerVersion, Region: region, Cols: g.Cols, Rows: g.Rows, You: god.ID,
 		Seed: g.Seed, Race: s.Traits().Key, Name: s.Name,
 		Width: w.Width, Height: w.Height, CentreX: s.X, CentreY: s.Y, Reach: world.Reach,
-		DaysYear: world.DaysPerYear, Avatar: god.Avatar,
+		DaysYear: world.DaysPerYear, Avatar: god.Avatar, Span: g.Span,
+	}
+	for i := range g.Continents() {
+		scene.Zones = append(scene.Zones, g.Regions[i*g.Span].Zone.String())
 	}
 	for y := 0; y < g.Rows*world.MapSize; y += LandScale {
 		for x := 0; x < g.Cols*world.MapSize; x += LandScale {
@@ -111,6 +119,7 @@ type Frame struct {
 	Events      []world.Event `json:"events,omitempty"`
 	God         GodView       `json:"god"`
 	Faith       FaithView     `json:"faith"`
+	Society     SocietyView   `json:"society"`
 	Path        int           `json:"path"` // from 1, 0 for none yet
 	// Leanings is the strength of each path, per thousand.
 	Leanings [race.PathCount]int64 `json:"leanings"`
@@ -187,6 +196,66 @@ func viewFaith(s *world.Settlement) FaithView {
 	}
 	for _, site := range rel.Sites {
 		out.Sites = append(out.Sites, site.Tile)
+	}
+	return out
+}
+
+// SocietyView is how the settlement is governed and what it has learnt. Shares,
+// moods and progress are per thousand.
+type SocietyView struct {
+	Rule     string                 `json:"rule"`
+	Years    int64                  `json:"years"` // of this government
+	Leader   string                 `json:"leader,omitempty"`
+	Share    [world.BlocCount]int64 `json:"share"`
+	Mood     [world.BlocCount]int64 `json:"mood"`
+	Rising   string                 `json:"rising,omitempty"` // who may take over
+	Unrest   int64                  `json:"unrest"`
+	Tax      int64                  `json:"tax"`
+	Strike   int64                  `json:"strike,omitempty"` // days left
+	Boycott  int64                  `json:"boycott,omitempty"`
+	Backed   string                 `json:"backed,omitempty"`
+	BackedBy int                    `json:"backed_by,omitempty"`
+	BackDays int64                  `json:"back_days,omitempty"`
+	Levy     int64                  `json:"levy,omitempty"`
+	LevyBy   int                    `json:"levy_by,omitempty"`
+	LevyDays int64                  `json:"levy_days,omitempty"`
+
+	Era  string               `json:"era"`
+	Arts [world.ArtCount]bool `json:"arts"`
+	// Near is the unknown art people are closest to, by its number plus one, and
+	// NearBy how close.
+	Near   int   `json:"near,omitempty"`
+	NearBy int64 `json:"near_by,omitempty"`
+
+	Joy    int64 `json:"joy"`
+	Sick   int64 `json:"sick"`
+	Spring bool  `json:"spring,omitempty"`
+}
+
+func viewSociety(w *world.State) SocietyView {
+	s, day := &w.Settlement, w.Day()
+	p := &s.Politics
+	out := SocietyView{
+		Rule: p.Rule.String(), Years: (day - p.Since) / world.DaysPerYear, Share: p.Share, Mood: p.Mood, Unrest: p.Unrest, Tax: p.Tax,
+		Strike: max(p.Strike-day, 0), Boycott: max(p.Boycott-day, 0),
+		Era: s.Lore.Era.String(), Arts: s.Lore.Known, Joy: s.Joy, Sick: s.Sick, Spring: s.Spring,
+	}
+	if n := s.People.Person(p.Leader); n != nil {
+		out.Leader = s.FullName(n)
+	}
+	if p.Months > 0 {
+		out.Rising = p.Rising.String()
+	}
+	if p.BackedUntil > day {
+		out.Backed, out.BackedBy, out.BackDays = p.Backed.String(), p.BackedBy, p.BackedUntil-day
+	}
+	if p.LevyUntil > day {
+		out.Levy, out.LevyBy, out.LevyDays = p.Levy, p.LevyBy, p.LevyUntil-day
+	}
+	for a := range world.ArtCount {
+		if by := learning.Progress(w, a); !s.Knows(a) && by > out.NearBy {
+			out.Near, out.NearBy = int(a)+1, by
+		}
 	}
 	return out
 }
@@ -287,7 +356,7 @@ func (l *Lens) Frame(g *world.Globe, god *world.God, region int, events []world.
 		Policy: s.Council.Policy.String(), Conserve: s.Council.Conserve,
 		Families: int64(len(s.People.Households)), Treasury: s.Market.Treasury / world.One,
 		Traded: s.Market.Traded / world.One, Prices: s.Market.Price, Leading: leading(s),
-		God: viewGod(god, w), Faith: viewFaith(s), Path: s.Evolution.Path, Leanings: evolution.Scores(s),
+		God: viewGod(god, w), Faith: viewFaith(s), Society: viewSociety(w), Path: s.Evolution.Path, Leanings: evolution.Scores(s),
 		Tiles: []int64{}, Settled: w.Settled(), Globe: ViewGlobe(g, god),
 	}
 	if s.Project.Kind != world.NoBuilding {

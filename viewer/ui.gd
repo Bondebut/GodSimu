@@ -96,6 +96,9 @@ class Fit extends ScrollContainer:
 	func _init(inside: Control) -> void:
 		content = inside
 		horizontal_scroll_mode = SCROLL_MODE_DISABLED
+		# A bar that came and went would change how text wraps, and with it the
+		# height that decides whether there is a bar.
+		vertical_scroll_mode = SCROLL_MODE_RESERVE
 		inside.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		add_child(inside)
 		inside.minimum_size_changed.connect(fit)

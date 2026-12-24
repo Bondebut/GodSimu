@@ -26,6 +26,8 @@ type Tie struct {
 	Trust  int64  `json:"trust"` // -One to One
 	// Aggressor is who declared the war.
 	Aggressor int `json:"aggressor,omitempty"`
+	// Truce is the day until which two who have fought leave each other be.
+	Truce int64 `json:"truce,omitempty"`
 }
 
 // Tie returns what lies between two different gods, beginning it if they have

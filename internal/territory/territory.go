@@ -76,7 +76,7 @@ func control(g *world.Globe, w *world.State) {
 		} else {
 			steps := int64(g.Steps(w.Index, w.God.Seat))
 			towns := int64(len(g.Realm(w.Ruler)))
-			f.Control = max(grace.Authority+Custom-steps*PerStep-max(towns-Light, 0)*PerTown, 0)
+			f.Control = max(grace.Authority+Custom+world.Boons[w.Settlement.Politics.Rule].Hold-w.Settlement.Politics.Unrest/5-steps*PerStep-max(towns-Light, 0)*PerTown, 0)
 		}
 		if f.Control > most || f.Control == most && f.God == w.Ruler {
 			grace.Holder, most = f.God, f.Control
@@ -216,14 +216,29 @@ func colonize(g *world.Globe) {
 	}
 }
 
+// frontier is the empty land settlers would go to: next door if there is any, or
+// else across the sea.
 func frontier(g *world.Globe, from int) *world.State {
+	home := &g.Regions[from].Settlement
 	for _, i := range g.Neighbours(from) {
 		if g.Free(g.Regions[i]) {
 			return g.Regions[i]
 		}
 	}
-	return nil
+	// Ships go further than carts.
+	if g.Regions[from].Settlement.Has(world.Harbour) == 0 {
+		return nil
+	}
+	var best *world.State
+	for i, w := range g.Regions {
+		if g.Free(w) && g.Continent(i) != g.Continent(from) && w.Shore() && (best == nil || suits(home, w) > suits(home, best)) {
+			best = w
+		}
+	}
+	return best
 }
+
+func suits(s *world.Settlement, w *world.State) int { return s.Traits().Suits[w.Zone] }
 
 func found(g *world.Globe, home, to *world.State, r *world.Rand) {
 	s := &home.Settlement
@@ -253,6 +268,8 @@ func found(g *world.Globe, home, to *world.State, r *world.Rand) {
 	s.Abroad.Leaving = nil
 
 	to.Clear(s.Race)
+	to.Settlement.Lore = s.Lore // they take what they know with them
+	to.Settlement.Lore.Era = world.Dawn
 	g.Crown(to, home.Ruler)
 	settle(to, families)
 	t := &to.Settlement

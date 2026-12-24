@@ -58,6 +58,22 @@ const (
 	// FishTile is what one river tile yields per day outside winter,
 	// milli-rations. Drought does not touch it.
 	FishTile = 800
+	// ShoreTile and MarshTile are the same for a tile of sea near the shore and
+	// of swamp, BoatTile for the sea with a harbour full of boats, and HerdTile
+	// for tundra.
+	ShoreTile = 50
+	BoatTile  = 180
+	MarshTile = 80
+	HerdTile  = 60
+
+	// RotatedUse is SoilUse for those who rotate their crops, and Watered the
+	// least a crop gets to drink from ditches, per thousand.
+	RotatedUse = 24
+	Watered    = 550
+	// TowerYield is the extra crop under a mage's tower, and TowerWarmth the cold
+	// it keeps out, per thousand.
+	TowerYield  = 100
+	TowerWarmth = 250
 
 	// KeepStanding is the wood woodcutters leave on a tile.
 	KeepStanding = 400 * world.One
@@ -125,6 +141,9 @@ func farmCalendar(w *world.State) {
 		c := w.Climate
 		warm := world.Ramp(c.Temperature, 3000, 14000)
 		wet := world.Ramp(c.Moisture, 0, 550)
+		if s.Knows(world.Irrigation) {
+			wet = max(wet, Watered)
+		}
 		f.Growth += warm * wet / world.One
 	}
 }
@@ -160,7 +179,7 @@ func planFields(w *world.State) {
 
 	var woodland, wooded int64
 	w.EachInReach(func(_ int, t *world.Tile, _ int64) {
-		if t.Biome == world.Forest {
+		if t.Biome.Wild() {
 			woodland++
 			if !t.Cleared {
 				wooded++
@@ -179,10 +198,10 @@ func planFields(w *world.State) {
 	var plots []plot
 	var farmland int64
 	w.EachInReach(func(i int, t *world.Tile, dist int64) {
-		if t.Biome != world.Grassland && t.Biome != world.Forest || t.Built() || t.Sacred {
+		if !t.Biome.Arable() || t.Built() || t.Sacred {
 			return
 		}
-		if t.Biome == world.Grassland || t.Cleared {
+		if !t.Biome.Wild() || t.Cleared {
 			farmland++
 		}
 		p := plot{index: i, score: t.Soil - dist*15/world.One}
@@ -205,7 +224,7 @@ func planFields(w *world.State) {
 			break
 		}
 		t := &w.Tiles[p.index]
-		if t.Biome == world.Forest && !t.Cleared {
+		if t.Biome.Wild() && !t.Cleared {
 			if mayClear <= 0 {
 				continue
 			}
@@ -241,13 +260,18 @@ func ripen(w *world.State) {
 	if f.Fields == 0 {
 		return
 	}
+	use := int64(SoilUse)
+	if w.Settlement.Knows(world.Rotation) {
+		use = RotatedUse
+	}
+	magic := world.One + TowerYield*w.Settlement.Strength(world.Tower)/world.One
 	growth := f.Growth / (2 * world.DaysPerSeason)
 	care := UntendedYield + (world.One-UntendedYield)*f.TendDone/f.TendNeed
 	tools := world.One + ToolYield*w.Settlement.ToolCover()/world.One // iron ploughs cut deeper
 	for i := range w.Tiles {
 		if t := &w.Tiles[i]; t.Field {
-			f.Crop += FieldYield * t.Soil * growth / world.One * care / world.One * tools / world.One
-			t.Soil = max(t.Soil-SoilUse, 0)
+			f.Crop += FieldYield * t.Soil * growth / world.One * care / world.One * tools / world.One * magic / world.One
+			t.Soil = max(t.Soil-use, 0)
 		}
 	}
 	f.HarvestNeed = f.Fields * HarvestWork * world.One
@@ -309,18 +333,26 @@ func farm(w *world.State, labour int64) {
 // that would strip them of everything they offer this tick.
 func foraging(w *world.State) (richness, labour int64) {
 	var trees, best, fish int64
+	shore := ShoreTile + (BoatTile-ShoreTile)*w.Settlement.Strength(world.Harbour)/world.One
 	w.EachInReach(func(_ int, t *world.Tile, _ int64) {
-		switch t.Biome {
-		case world.Forest:
+		if t.Biome.Wild() {
 			trees += t.Trees
 			best += t.TreeCap()
+		}
+		switch t.Biome {
 		case world.Water:
 			fish += FishTile
+		case world.Sea:
+			fish += shore
+		case world.Swamp:
+			fish += MarshTile
+		case world.Tundra:
+			fish += HerdTile
 		}
 	})
 	season := [...]int64{700, 1000, 1000, 300}[w.Season()]
 	game := trees / (1000 * world.One) * ForageTile * season / world.One
-	fish = fish * min(season*2, world.One) / world.One
+	fish = fish * min(season*2, world.One) / world.One * w.Settlement.Traits().Fish / world.One
 	offered := (game + fish) / world.TicksPerDay
 	// A worker's haul follows how full the woods are; the river is reliable.
 	full := game + fish
@@ -366,7 +398,7 @@ func cutWood(w *world.State, labour int64) {
 	haul := labour * economy.WoodPerDay / world.One
 	pick, best, spare := -1, int64(0), int64(0)
 	w.EachInReach(func(i int, t *world.Tile, dist int64) {
-		if t.Biome != world.Forest || t.Sacred || t.Trees <= keep {
+		if !t.Biome.Wild() || t.Sacred || t.Trees <= keep {
 			return
 		}
 		has := min(t.Trees-keep, haul)
@@ -426,6 +458,7 @@ func burnFuel(w *world.State) {
 	if w.Day() < w.Grace.HearthUntil {
 		cold /= 3 // the hearths burn without wood
 	}
+	cold = cold * s.Traits().Fuel / world.One * (world.One - TowerWarmth*s.Strength(world.Tower)/world.One) / world.One
 	need := p.Total() * (3 + 17*cold/world.One)
 	if need == 0 {
 		return

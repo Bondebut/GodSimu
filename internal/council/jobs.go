@@ -2,11 +2,15 @@ package council
 
 import (
 	"cmp"
+	"math"
 	"slices"
 
 	"github.com/Bondebut/GodSimu/internal/economy"
 	"github.com/Bondebut/GodSimu/internal/world"
 )
+
+// PerScholar is how many people there are to each scholar where there is a school.
+const PerScholar = 120
 
 // wanted is how many people the council would like in each job. Workshops and
 // woodcutting are filled by the worth of the work until the policy's share of
@@ -35,7 +39,7 @@ func wanted(w *world.State) world.Hands {
 		if r.Out == world.Tools {
 			amount = plan.Use[r.Out] / world.DaysPerYear
 		}
-		need[r.Job] += amount * r.Work / r.Make * world.One / b.Efficiency()
+		need[r.Job] += amount * r.Work / r.Make * world.One / s.Yield(b)
 	}
 	slots[world.Builder] = workers
 	need[world.Builder] = workers * 20
@@ -44,7 +48,16 @@ func wanted(w *world.State) world.Hands {
 	}
 	if s.Has(world.MarketPlace) > 0 {
 		slots[world.Merchant] = workers
-		need[world.Merchant] = s.People.Total() * world.One / economy.PerMerchant
+		need[world.Merchant] = s.People.Total() * world.One / economy.Serves(s)
+		if s.Council.Policy == world.TradeFirst {
+			need[world.Merchant] = need[world.Merchant] * 3 / 2
+		}
+	}
+	// A town keeps a scholar or two for its school, more if it lives for learning.
+	slots[world.Scholar] = s.Has(world.School) * economy.Blueprints[world.School].Slots
+	need[world.Scholar] = s.People.Total() * world.One / PerScholar
+	if s.Council.Policy == world.Learning {
+		need[world.Scholar] = need[world.Scholar] * 5 / 2
 	}
 
 	// Without a temple only half as many live by the faith.
@@ -56,7 +69,11 @@ func wanted(w *world.State) world.Hands {
 	}
 
 	value := economy.DayValue(s)
-	order := []world.Job{world.Woodcutter, world.Builder, world.Miner, world.Sawyer, world.Smith, world.Merchant, world.Priest}
+	for _, job := range [...]world.Job{world.Priest, world.Scholar} {
+		value[job] = economy.PublicDay // they earn less but matter as much
+	}
+	value[world.Merchant] = math.MaxInt64 // there is no market without them
+	order := []world.Job{world.Woodcutter, world.Builder, world.Miner, world.Sawyer, world.Smith, world.Merchant, world.Priest, world.Artisan, world.Scholar}
 	slices.SortStableFunc(order, func(a, b world.Job) int { return cmp.Compare(value[b], value[a]) })
 	var out world.Hands
 	budget := workers * workshopShare[s.Council.Policy] / world.One

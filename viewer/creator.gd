@@ -9,11 +9,16 @@ const Text := preload("res://text.gd")
 const Ui := preload("res://ui.gd")
 const Avatar := preload("res://avatar.gd")
 
+## The most gods the world plays itself, by its size.
+const ROOM := [5, 8, 8]
+
 var name_box := LineEdit.new()
 var epithet_box := LineEdit.new()
 var race_box := OptionButton.new()
 var seed_box := LineEdit.new()
 var others_box := OptionButton.new()
+var lands_box := OptionButton.new()
+var people := Ui.label("", 15, true)
 var mode := "create"
 var god_parts: Array[Control] = [] # hidden when the god already exists
 var world_parts: Array[Control] = [] # only for a new world
@@ -25,6 +30,7 @@ var hint := Ui.label("", 15, true)
 var problem := Ui.label("", 15, true)
 var cancel_button: Button
 var fit: Ui.Fit
+var boxes: Array[Control] = [] # everything there is to fill in
 var warning := Ui.label("โลกปัจจุบันจะถูกเก็บเป็นไฟล์ .old", 14)
 
 
@@ -76,11 +82,17 @@ func _ready() -> void:
 	seed_box.max_length = 9
 	_field(world_fields, "เผ่าที่ดูแล", race_box)
 	_field(world_fields, "เลขแผนที่", seed_box, world_parts)
-	for n in 6:
-		others_box.add_item("ไม่มี" if n == 0 else "%d องค์" % n)
-	others_box.select(2)
+	for n in 3:
+		lands_box.add_item("%d ทวีป" % (n + 1))
+	lands_box.select(1)
+	lands_box.item_selected.connect(_make_room)
+	_field(world_fields, "ขนาดโลก", lands_box, world_parts)
 	_field(world_fields, "เทพที่โลกเล่นเอง", others_box, world_parts)
+	_make_room(1)
+	others_box.select(4)
+	race_box.item_selected.connect(func(_i: int): _refresh())
 	form.add_child(world_fields)
+	form.add_child(people)
 	var buttons := Ui.row(12)
 	cancel_button = Ui.button("กลับไปโลกเดิม", func(): cancelled.emit())
 	var shuffle := Ui.button("สุ่มรูปลักษณ์", _shuffle)
@@ -99,7 +111,21 @@ func _ready() -> void:
 	_refresh()
 
 
+## Offers as many other gods as a world of this size has room for.
+func _make_room(size: int) -> void:
+	var before := others_box.selected
+	others_box.clear()
+	for n in ROOM[size] + 1:
+		others_box.add_item("ไม่มี" if n == 0 else "%d องค์" % n)
+	others_box.select(clampi(before, 0, ROOM[size]))
+
+
 func layout(space: Vector2) -> void:
+	var narrow := space.x < 1000
+	for box: Control in boxes:
+		box.custom_minimum_size.x = 140 if narrow else 210
+	portrait.custom_minimum_size.x = 170 if narrow else 240
+	hint.custom_minimum_size.x = portrait.custom_minimum_size.x
 	fit.limit = space.y - 180
 	fit.fit()
 
@@ -111,13 +137,13 @@ func open(new_mode: String, names: Array = []) -> void:
 	var making := mode in ["create", "replace"]
 	heading.text = "เริ่มต้นใหม่" if mode == "again" else "สร้างเทพของคุณ"
 	if not names.is_empty():
-		heading.text += "  ·  ในทวีปนี้มี " + ", ".join(names)
+		heading.text += "  ·  ในโลกนี้มี " + ", ".join(names)
 	heading.add_theme_font_size_override("font_size", 24 if names.is_empty() else 18)
 	for part in god_parts:
 		part.visible = mode != "again"
 	for part in world_parts:
 		part.visible = making
-	start_button.text = "เริ่มสร้างโลก" if making else "เข้าสู่ทวีป"
+	start_button.text = "เริ่มสร้างโลก" if making else "เข้าสู่โลก"
 	cancel_button.visible = mode in ["replace", "again"]
 	warning.visible = mode == "replace"
 	problem.text = ""
@@ -128,6 +154,7 @@ func _field(to: GridContainer, text: String, box: Control, group: Array[Control]
 	var caption := Ui.label(text, 15)
 	to.add_child(caption)
 	box.custom_minimum_size = Vector2(210, 40)
+	boxes.append(box)
 	to.add_child(box)
 	group.append_array([caption, box])
 
@@ -144,6 +171,7 @@ func _refresh() -> void:
 	var avatar := _avatar()
 	portrait.show_avatar(avatar)
 	hint.text = "%s\n%s" % [Text.ELEMENT_HINTS[avatar.element], Text.TEMPER_HINTS[avatar.temper]]
+	people.text = Text.RACE_HINTS[Text.RACES.keys()[race_box.selected]]
 
 
 func _shuffle() -> void:
@@ -161,6 +189,6 @@ func _create() -> void:
 		return
 	created.emit({
 		"do": "create" if mode in ["create", "replace"] else "enter",
-		"others": others_box.selected, "avatar": _avatar(), "race": Text.RACES.keys()[race_box.selected],
+		"others": others_box.selected, "lands": lands_box.selected + 1, "avatar": _avatar(), "race": Text.RACES.keys()[race_box.selected],
 		"seed": int(seed_box.text) if seed_box.text != "" else randi() % 1_000_000,
 	})

@@ -20,8 +20,17 @@ const (
 	CrowdFrom    = 300
 	CrowdTo      = 700
 
+	// Coins are worth less where there are more of them: every coin a head above
+	// PlentyFrom adds PlentyEach to all prices, per thousand, up to PlentyMost. It
+	// is what stops one town from selling to all the others for ever.
+	PlentyFrom = 15 * world.One
+	PlentyEach = 20
+	PlentyMost = 1500
+
 	// PerMerchant is how many people one merchant can serve.
 	PerMerchant = 60
+	// WithCoins is the same once there is good coinage.
+	WithCoins = 90
 	// BuildingCoins is the monthly upkeep of a public building, milli-coins.
 	BuildingCoins = 2 * world.One
 
@@ -34,8 +43,25 @@ const (
 	// what any day of work is, milli-coins.
 	PublicDay = 500
 	LeastDay  = 50
+	// SteadyDay is the same for those who trade, pray and teach. It is less, for
+	// they work all year round and nobody else does.
+	SteadyDay = 330
 	// FieldDays is the work a field takes over a year.
 	FieldDays = 175
+
+	// Wealthy is how many times the usual savings a family has before the council
+	// asks for dues, and Dues the share of what lies above that it takes each
+	// month, per thousand. Coins that nobody spends help nobody.
+	Wealthy = 3
+	Dues    = 25
+
+	// MintBelow is the savings per head, milli-coins, below which a town that knows
+	// coinage strikes more, and MintIron and MintCoins what one lot takes and
+	// gives. A lot is struck for every MintPeople each month.
+	MintBelow  = 9 * world.One
+	MintIron   = 200
+	MintCoins  = 8 * world.One
+	MintPeople = 40
 )
 
 // BasePrice is the price in milli-coins when supply meets demand. It follows the
@@ -43,10 +69,14 @@ const (
 var BasePrice = world.Stock{
 	world.Food: 100, world.Wood: 1000, world.Stone: 1200, world.Planks: 2000,
 	world.Ore: 1600, world.Charcoal: 3200, world.Iron: 10_000, world.Tools: 18_000,
+	world.Wine: 2500, world.Spice: 2500, world.Furs: 2500,
 }
 
-// TaxRate is the share of trade the council keeps, per thousand.
-var TaxRate = [world.PolicyCount]int64{world.Balanced: 100, world.FoodFirst: 50, world.Industry: 150}
+// TaxRate is the share of trade a policy asks for, per thousand. Whoever governs
+// may take more or less.
+var TaxRate = [world.PolicyCount]int64{
+	world.Balanced: 100, world.FoodFirst: 50, world.Industry: 150, world.TradeFirst: 80, world.Learning: 120,
+}
 
 // System sets prices every day and holds a market every month.
 type System struct{}
@@ -72,10 +102,17 @@ func setPrices(w *world.State) {
 	s := &w.Settlement
 	demand := Plan(s).Target
 	demand[world.Food] = s.DailyNeed() * (w.DaysToHarvest() + FoodReserve)
+	level := priceLevel(s)
 	for good := range s.Market.Price {
 		ratio := (demand[good] + world.One) * 1_000_000 / (s.Stock[good] + world.One)
-		s.Market.Price[good] = cost(s, world.Good(good)) * world.Clamp(sqrt(ratio), PriceFloor, PriceCeiling) / world.One
+		s.Market.Price[good] = cost(s, world.Good(good)) * world.Clamp(sqrt(ratio), PriceFloor, PriceCeiling) / world.One * level / world.One
 	}
+}
+
+// priceLevel follows the coins there are to spend.
+func priceLevel(s *world.Settlement) int64 {
+	each := (s.Market.CoinsIn - s.Market.CoinsOut) / max(s.People.Total(), 1)
+	return world.One + world.Clamp((each-PlentyFrom)*PlentyEach/world.One, 0, PlentyMost)
 }
 
 // cost is the base price here. Goods that take craft are cheaper from people with a
@@ -90,6 +127,8 @@ func cost(s *world.Settlement, good world.Good) int64 {
 		job = world.Sawyer
 	case world.Charcoal, world.Iron, world.Tools:
 		job = world.Smith
+	case world.Wine, world.Spice, world.Furs:
+		job = world.Artisan
 	default:
 		return BasePrice[good]
 	}
@@ -118,8 +157,9 @@ func DayValue(s *world.Settlement) world.Hands {
 		world.Forager:    price[world.Food] * ForagePerDay * 7 / 10,
 		world.Woodcutter: price[world.Wood] * WoodPerDay / world.One,
 		world.Builder:    PublicDay,
-		world.Merchant:   PublicDay,
-		world.Priest:     PublicDay,
+		world.Merchant:   SteadyDay,
+		world.Priest:     SteadyDay,
+		world.Scholar:    SteadyDay,
 	}
 	for i := range s.Buildings {
 		r := &Recipes[s.Buildings[i].Kind]
@@ -161,7 +201,10 @@ func marketDay(w *world.State) {
 			merchants++
 		}
 	}
-	reach := min(merchants*PerMerchant*world.One/p.Total(), world.One)
+	reach := min(merchants*Serves(s)*world.One/p.Total(), world.One)
+	if w.Day() < s.Politics.Boycott {
+		reach /= 2
+	}
 
 	r := s.Traits()
 	food := account.Eaten * m.Price[world.Food] / world.One * reach / world.One
@@ -173,7 +216,7 @@ func marketDay(w *world.State) {
 		n := &p.Persons[i]
 		bills[n.Home] += food*r.Need(n.Age)/need + fuel/p.Total() + tools*r.Ability(n.Age)/workforce
 	}
-	var pool int64
+	var pool, spare int64
 	for i := range p.Households {
 		h := &p.Households[i]
 		paid := min(bills[h.ID], h.Coins)
@@ -182,13 +225,17 @@ func marketDay(w *world.State) {
 		extra := max(h.Coins-bills[h.ID], 0) * Comforts / world.One
 		h.Coins -= extra
 		pool += extra
+		spare += extra
 		m.Relief += bills[h.ID] - paid
 	}
 	m.Traded = pool
+	enjoy(s, spare)
+	collectDues(s)
+	mint(s)
 
 	// The treasury pays for relief, upkeep and public works.
 	spend := min(m.Treasury, min(m.Relief, m.Treasury/2)+int64(len(s.Buildings))*BuildingCoins+m.Treasury/12)
-	tax := pool * TaxRate[s.Council.Policy] / world.One
+	tax := pool * s.Politics.Tax / world.One
 	m.Treasury += tax - spend
 	pool += spend - tax
 
@@ -215,4 +262,66 @@ func marketDay(w *world.State) {
 		left -= pay
 	}
 	m.Treasury += left
+}
+
+// Serves is how many people one merchant can look after here.
+func Serves(s *world.Settlement) int64 {
+	if s.Knows(world.Coinage) {
+		return WithCoins
+	}
+	return PerMerchant
+}
+
+// enjoy turns what families spend beyond their needs into wine, spice and furs, as
+// far as there are any. The coins are already on their way to those who worked.
+func enjoy(s *world.Settlement, spent int64) {
+	want := s.People.Total() * LuxuryPerHead / world.MonthsPerYear
+	var bill, had int64
+	for _, good := range world.Luxuries {
+		bill += want * s.Market.Price[good] / world.One
+	}
+	afford := min(spent*world.One/max(bill, 1), world.One)
+	for _, good := range world.Luxuries {
+		used := min(want*afford/world.One, s.Stock[good])
+		s.Stock[good] -= used
+		had += used
+	}
+	joy := had * world.One / max(want*int64(len(world.Luxuries)), 1)
+	s.Joy += (joy - s.Joy) / 6
+}
+
+// collectDues brings part of the largest fortunes back to the council, which spends
+// it on relief and public works. Nobles in power are easy on their own.
+func collectDues(s *world.Settlement) {
+	p := &s.People
+	var all int64
+	for _, h := range p.Households {
+		all += h.Coins
+	}
+	rate := int64(Dues)
+	if s.Politics.Rule == world.Nobles {
+		rate /= 2
+	}
+	line := max(all/int64(len(p.Households))*Wealthy, 2*world.CoinsPerSettler)
+	for i := range p.Households {
+		h := &p.Households[i]
+		due := max(h.Coins-line, 0) * rate / world.One
+		h.Coins -= due
+		s.Market.Treasury += due
+	}
+}
+
+// mint strikes coins from iron the workshops can spare. Families on their way out
+// take theirs along, and without new ones a town would slide back into barter.
+func mint(s *world.Settlement) {
+	if !s.Knows(world.Coinage) || s.Market.CoinsIn-s.Market.CoinsOut >= MintBelow*s.People.Total() {
+		return
+	}
+	lots := min(s.People.Total()/MintPeople, (s.Stock[world.Iron]-Home(s).Target[world.Iron]/2)/MintIron)
+	if lots <= 0 {
+		return
+	}
+	s.Stock[world.Iron] -= lots * MintIron
+	s.Market.CoinsIn += lots * MintCoins
+	s.Market.Treasury += lots * MintCoins
 }

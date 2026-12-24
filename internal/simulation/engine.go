@@ -18,6 +18,8 @@ import (
 	"github.com/Bondebut/GodSimu/internal/ecosystem"
 	"github.com/Bondebut/GodSimu/internal/evolution"
 	"github.com/Bondebut/GodSimu/internal/fate"
+	"github.com/Bondebut/GodSimu/internal/learning"
+	"github.com/Bondebut/GodSimu/internal/politics"
 	"github.com/Bondebut/GodSimu/internal/population"
 	"github.com/Bondebut/GodSimu/internal/race"
 	"github.com/Bondebut/GodSimu/internal/religion"
@@ -58,7 +60,9 @@ func New() *Engine {
 			economy.System{},
 			religion.System{},
 			divine.System{},
+			learning.System{},
 			evolution.System{},
+			politics.System{},
 			council.System{},
 		},
 		shared: []func(*world.Globe){divine.Reign, territory.Run, trade.Run, fate.Run, diplomacy.Run},

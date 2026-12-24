@@ -19,6 +19,8 @@ const (
 	MinTerm = 90
 	// CounselWeight is what the god's counsel adds to a policy at full authority.
 	CounselWeight = 700
+	// OwnWay is how much whoever governs leans towards the policy they favour.
+	OwnWay = 180
 
 	// ProtectBelow and ProtectUntil are the forest cover, in percent, at which
 	// the council starts and stops protecting the woods.
@@ -32,7 +34,7 @@ const (
 
 // workshopShare is the most workers, per thousand, the council wants outside
 // food work.
-var workshopShare = [world.PolicyCount]int64{world.Balanced: 350, world.FoodFirst: 200, world.Industry: 500}
+var workshopShare = [world.PolicyCount]int64{world.Balanced: 350, world.FoodFirst: 200, world.Industry: 500, world.TradeFirst: 420, world.Learning: 420}
 
 type System struct{}
 
@@ -70,6 +72,18 @@ func Utilities(w *world.State) [world.PolicyCount]int64 {
 		fuel := s.People.Total() * economy.WinterFuel
 		u[world.Industry] = u[world.Industry] * min(s.Stock[world.Wood]*world.One/fuel, world.One) / world.One
 	}
+	// Trade pays where there are markets to reach, and study where there is a school.
+	if s.Has(world.MarketPlace) > 0 {
+		earned := (s.Abroad.Earned + s.Abroad.Spent) / max(s.People.Total(), 1)
+		u[world.TradeFirst] = (200 + 400*world.Ramp(earned, 0, 2*world.One)/world.One) * secure / world.One
+	}
+	if s.Has(world.School) > 0 {
+		u[world.Learning] = (300 + s.Religion.Tension/5) * secure / world.One
+	}
+	// The council of elders is there to feed people, and does that anyway.
+	if s.Politics.Rule != world.Commons {
+		u[world.Boons[s.Politics.Rule].Favours] += OwnWay
+	}
 	// The god's counsel weighs as much as the faithful have a say.
 	if w.Day() < w.Grace.CounselUntil {
 		u[w.Grace.Counsel] += w.Grace.Voice(w.Grace.CounselBy, w.Ruler) * CounselWeight / world.One
@@ -97,6 +111,7 @@ func review(w *world.State) {
 	w.Emit("POLICY_CHANGED", map[string]int64{
 		"from": int64(c.Policy), "to": int64(best),
 		"balanced": u[world.Balanced], "food": u[world.FoodFirst], "industry": u[world.Industry],
+		"trade": u[world.TradeFirst], "learning": u[world.Learning],
 	})
 	c.Policy, c.Since = best, w.Day()
 }
@@ -128,7 +143,7 @@ func planProject(w *world.State) {
 	best := int64(0)
 	for k := range economy.Blueprints {
 		kind := world.BuildingKind(k)
-		if kind == world.NoBuilding || !possible(s, kind) {
+		if kind == world.NoBuilding || !possible(w, kind) {
 			continue
 		}
 		if score := urgency(s, kind); score > best {
@@ -138,10 +153,30 @@ func planProject(w *world.State) {
 	}
 }
 
-// possible reports whether the goods the building is made of can be had here.
-func possible(s *world.Settlement, kind world.BuildingKind) bool {
+// possible reports whether people know how to put up a building, the goods it is
+// made of can be had here, and it would be of use on this land.
+func possible(w *world.State, kind world.BuildingKind) bool {
+	s := &w.Settlement
+	if art := economy.Calls[kind]; art > 0 && !s.Knows(art-1) {
+		return false
+	}
+	switch kind {
+	case world.Vineyard, world.SpiceGarden, world.FurLodge:
+		if economy.Estates[w.Zone] != kind || s.Has(world.MarketPlace) == 0 {
+			return false
+		}
+	case world.Harbour:
+		if s.Has(kind) > 0 || !w.Coast() {
+			return false
+		}
+	case world.Monument:
+		// Something has to lift the stones.
+		if s.Has(world.Works)+s.Has(world.Tower) == 0 || !s.Knows(world.Theology) {
+			return false
+		}
+	}
 	cost := &economy.Blueprints[kind].Cost
-	return (cost[world.Planks] == 0 || s.Has(world.Sawmill) > 0) && (cost[world.Stone] == 0 || s.Has(world.Quarry) > 0)
+	return (cost[world.Iron] == 0 || s.Has(world.Smelter) > 0) && (cost[world.Planks] == 0 || s.Has(world.Sawmill) > 0) && (cost[world.Stone] == 0 || s.Has(world.Quarry) > 0)
 }
 
 // urgency compares the people a building would serve with those it takes to

@@ -99,20 +99,22 @@ func today(w *world.State) [race.HabitCount]int64 {
 		}
 	}
 	workers = max(workers, 1)
-	unity := (world.One - s.Religion.Tension) * 7 / 10
+	unity := (world.One - max(s.Religion.Tension, s.Politics.Unrest)) * 7 / 10
 	if s.Has(world.TownHall) > 0 {
 		unity += 300
 	}
+	learning := world.Ramp(skill*world.One/workers, 2*world.One, 10*world.One)
+	learning = max(learning, world.Ramp(int64(s.Lore.Count()), 2, int64(world.ArtCount)))
 	plenty := int64(world.One)
 	if s.Hungry {
 		plenty = 0
 	}
-	crafts := (jobs[world.Miner] + jobs[world.Sawyer] + jobs[world.Smith]) * world.One / workers
+	crafts := (jobs[world.Miner] + jobs[world.Sawyer] + jobs[world.Smith] + jobs[world.Artisan]) * world.One / workers
 	return [race.HabitCount]int64{
 		race.Size:      world.Ramp(total, 100, 800),
 		race.Unity:     unity,
-		race.Learning:  world.Ramp(skill*world.One/workers, 2*world.One, 10*world.One),
-		race.Trading:   world.Ramp(s.Market.Traded/total, 0, 4*world.One),
+		race.Learning:  learning,
+		race.Trading:   world.Ramp(s.Market.Traded/total, 0, 6*world.One),
 		race.Plenty:    plenty,
 		race.Devotion:  w.Grace.Influence,
 		race.Wonder:    w.Grace.Wonder,
@@ -120,6 +122,6 @@ func today(w *world.State) [race.HabitCount]int64 {
 		race.Lineage:   (world.Ramp(w.Age(), 0, 59) + world.Ramp(elders*world.One/total, 0, 120)) / 2,
 		race.Mining:    world.Ramp(jobs[world.Miner]*world.One/workers, 0, 25),
 		race.Crafts:    s.ToolCover(),
-		race.Workshops: world.Ramp(crafts, 0, 150),
+		race.Workshops: world.Ramp(crafts, 0, 180),
 	}
 }

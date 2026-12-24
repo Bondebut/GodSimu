@@ -26,6 +26,10 @@ const (
 	ActivityMinistry = 500
 	ActivityTemple   = 300
 	ActivitySite     = 100
+	// ActivityMonument and ActivityTheology are what a monument to the gods and a
+	// studied faith add to all of that. A spring of magic counts like the latter.
+	ActivityMonument = 300
+	ActivityTheology = 100
 
 	// Rested is the exhaustion that wears off in a day.
 	Rested = 3
@@ -125,6 +129,14 @@ func Activity(s *world.Settlement) int64 {
 	if way := s.Way(); way != nil {
 		a = a * (world.One + way.Faith) / world.One
 	}
+	extra := world.Boons[s.Politics.Rule].Faith + ActivityMonument*s.Strength(world.Monument)/world.One
+	if s.Knows(world.Theology) {
+		extra += ActivityTheology
+	}
+	if s.Spring {
+		extra += ActivityTheology
+	}
+	a = a * (world.One + extra) / world.One
 	return a
 }
 
@@ -190,6 +202,7 @@ func hearPrayers(w *world.State) {
 		world.PleaFood:   s.Hungry,
 		world.PleaWarmth: s.People.Warmth < 850_000 && w.Season() == world.Winter && day >= g.HearthUntil,
 		world.PleaWoods:  w.ForestCover() < 45,
+		world.PleaHealth: s.Sick > 150,
 	}
 	for plea, asked := range need {
 		if !asked || day < g.Quiet[plea] || waiting(g, world.Plea(plea)) {

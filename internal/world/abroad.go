@@ -33,10 +33,19 @@ const (
 	Blight
 	Vein
 	Ruins
+	Storm
+	Quake
+	Wildfire
+	Plague
+	Bitter // a winter colder than any in memory
+	Wellspring
+	Refugees
 	OmenCount
 )
 
-func (k OmenKind) String() string { return [...]string{"flood", "blight", "vein", "ruins"}[k] }
+func (k OmenKind) String() string {
+	return [...]string{"flood", "blight", "vein", "ruins", "storm", "quake", "wildfire", "plague", "bitter", "wellspring", "refugees"}[k]
+}
 
 // Omen is an event waiting for its day.
 type Omen struct {

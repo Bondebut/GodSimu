@@ -35,6 +35,10 @@ type RegionView struct {
 	Sent       world.Stock  `json:"sent"` // whole units, over the last year
 	Got        world.Stock  `json:"got"`
 	Prayers    int          `json:"prayers"`
+	Rule       string       `json:"rule"`
+	Era        string       `json:"era"`
+	Unrest     int64        `json:"unrest"`
+	Sick       bool         `json:"sick"`
 	Omens      []world.Omen `json:"omens,omitempty"` // only those a prophet has seen, on your own land
 }
 
@@ -90,7 +94,8 @@ func ViewGlobe(g *world.Globe, you *world.God) GlobeView {
 			FoodDays: s.Stock[world.Food] / max(s.DailyNeed(), 1), Hungry: s.Hungry, Drought: w.Climate.InDrought,
 			Market: s.Has(world.MarketPlace) > 0, Free: g.Free(w), Ruler: w.Ruler, Holder: w.Grace.Holder,
 			Slipping: w.Grace.Slipping, Flocks: []SwayView{}, Earned: s.Abroad.Earned / world.One, Spent: s.Abroad.Spent / world.One,
-			Prayers: len(w.Grace.Prayers),
+			Prayers: len(w.Grace.Prayers), Rule: s.Politics.Rule.String(), Era: s.Lore.Era.String(),
+			Unrest: s.Politics.Unrest, Sick: s.Sick > 0,
 		}
 		for good := range s.Abroad.Sent {
 			v.Sent[good], v.Got[good] = s.Abroad.Sent[good]/world.One, s.Abroad.Got[good]/world.One

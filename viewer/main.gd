@@ -11,13 +11,14 @@ const Ui := preload("res://ui.gd")
 const Creator := preload("res://creator.gd")
 const GodPanel := preload("res://god_panel.gd")
 const FaithPanel := preload("res://faith_panel.gd")
+const SocietyPanel := preload("res://society_panel.gd")
 const WorldPanel := preload("res://world_panel.gd")
 const Settings := preload("res://settings.gd")
 const Dialog := preload("res://dialog.gd")
 const DiplomacyPanel := preload("res://diplomacy_panel.gd")
 
 const SAMPLE := "res://sample_replay.json"
-const VERSION := 5
+const VERSION := 6
 const SPEEDS: Array[float] = [2, 6, 15] # months per second
 const PACES := [[0, "หยุด"], [-1, "เวลาจริง"], [1, "1 วัน/วิ"], [5, "5 วัน/วิ"], [30, "1 เดือน/วิ"]]
 const LOG_LINES := 6
@@ -73,6 +74,7 @@ var notice_left := 0.0
 var economy: PanelContainer
 var god_panel := GodPanel.new()
 var faith_panel := FaithPanel.new()
+var society_panel := SocietyPanel.new()
 var world_panel := WorldPanel.new()
 var diplomacy_panel := DiplomacyPanel.new()
 var panels: Array[Control] = [] # on the right, one at a time
@@ -430,6 +432,7 @@ func _enter(new_scene: Dictionary) -> void:
 	effects.setup(scene)
 	god_panel.setup(scene, live)
 	faith_panel.setup(scene, live)
+	society_panel.setup(scene, live)
 	world_panel.setup(scene, live)
 	diplomacy_panel.setup(scene, live)
 	_stop_aiming()
@@ -461,6 +464,8 @@ func _show(frame: Dictionary) -> void:
 	]
 	if frame.drought:
 		title.text += " · ภัยแล้ง"
+	if frame.society.sick > 0:
+		title.text += " · โรคระบาด"
 	var ruler: int = int(frame.globe.regions[int(scene.region)].ruler)
 	var lines := [
 		"ปกครองโดย  %s" % Text.god(ruler, scene),
@@ -469,6 +474,8 @@ func _show(frame: Dictionary) -> void:
 		"อาหารพออีก  %d วัน" % frame.food_days,
 		"ป่ารอบหมู่บ้าน  %d%%%s" % [frame.forest, " (อนุรักษ์)" if frame.conserve else ""],
 		"อุณหภูมิ  %d°C" % frame.temperature,
+		"ยุคสมัย  %s" % Text.ERAS[frame.society.era],
+		"ปกครองแบบ  %s%s" % [Text.BLOCS[frame.society.rule][1], " (คนไม่พอใจ)" if frame.society.unrest >= 200 else ""],
 		"นโยบาย  %s" % Text.POLICIES[frame.policy],
 		"กำลังสร้าง  %s" % (Text.BUILDINGS[frame.building] if frame.has("building") else "-"),
 		"คลังหมู่บ้าน  %d เหรียญ" % frame.treasury,
@@ -499,6 +506,8 @@ func _show_panels() -> void:
 		god_panel.show_god(last_frame.god)
 	if faith_panel.visible:
 		faith_panel.show_frame(last_frame)
+	if society_panel.visible:
+		society_panel.show_frame(last_frame)
 	if economy.visible:
 		_show_economy(last_frame)
 
@@ -672,7 +681,7 @@ func _build_ui() -> void:
 	right_side.size_flags_horizontal = Control.SIZE_SHRINK_END
 	right_side.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	economy = _economy_panel()
-	panels = [god_panel, faith_panel, economy, diplomacy_panel]
+	panels = [god_panel, faith_panel, society_panel, economy, diplomacy_panel]
 	for panel: PanelContainer in panels:
 		panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		panel.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -681,6 +690,7 @@ func _build_ui() -> void:
 	god_panel.wished.connect(_wish)
 	god_panel.aiming.connect(_aim)
 	faith_panel.wished.connect(_wish)
+	society_panel.wished.connect(_wish)
 	diplomacy_panel.wished.connect(_wish)
 	world_panel.wished.connect(_wish)
 	world_panel.closed.connect(world_panel.hide)
@@ -704,7 +714,7 @@ func _build_ui() -> void:
 		pace_buttons.append(button)
 		pace_bar.add_child(button)
 	home_button = Ui.button("กลับบ้าน", func(): _wish({"do": "look", "region": _home()}))
-	again_button = Ui.button("เริ่มต้นใหม่ในทวีปนี้", func(): hud.hide(); creator.open("again"))
+	again_button = Ui.button("เริ่มต้นใหม่ในโลกนี้", func(): hud.hide(); creator.open("again"))
 	pace_toggle = Ui.button("", func(): pace_box.visible = not pace_box.visible)
 	pace_box = Ui.panel(Control.new(), Control.SIZE_SHRINK_BEGIN)
 	pace_box.hide()
@@ -720,6 +730,7 @@ func _build_ui() -> void:
 	bar.add_child(diplomacy_button)
 	bar.add_child(Ui.button("เทพ", _open.bind(god_panel)))
 	bar.add_child(Ui.button("ศาสนา", _open.bind(faith_panel)))
+	bar.add_child(Ui.button("บ้านเมือง", _open.bind(society_panel)))
 	bar.add_child(Ui.button("เศรษฐกิจ", _open.bind(economy)))
 	bar.add_child(Ui.button("เมนู", _menu))
 	var bottom := Ui.column(6)

@@ -1,5 +1,5 @@
 extends PanelContainer
-## The map of the continent, with what is known about the region picked on it.
+## The map of the world, with what is known about the region picked on it.
 
 signal wished(wish: Dictionary)
 signal closed
@@ -74,6 +74,8 @@ func refresh() -> void:
 	title.text = Text.town(map.chosen, scene)
 	var lines: PackedStringArray = []
 	var settled: bool = r.population > 0
+	var zone := Text.zone(map.chosen, scene)
+	lines.append("%s (%s)" % [Text.ZONES[zone], Text.ZONE_HINTS[zone]])
 	if settled:
 		lines.append("%s%s · %d คน" % [Text.TIERS[r.tier], Text.RACES[r.race], r.population])
 		lines.append("ปกครองโดย %s" % Text.god(r.ruler, scene))
@@ -84,6 +86,11 @@ func refresh() -> void:
 		lines.append("อาหารพออีก %d วัน%s" % [r.food_days, " (ขาดแคลน)" if r.hungry else ""])
 		if r.drought:
 			lines.append("กำลังแล้ง")
+		if r.sick:
+			lines.append("มีโรคระบาด")
+		lines.append("%s · %s" % [Text.ERAS[r.era], Text.BLOCS[r.rule][1]])
+		if r.unrest >= 200:
+			lines.append("ผู้คนไม่พอใจ %d%%" % (r.unrest / 10))
 		if r.prayers > 0:
 			lines.append("มีคำอธิษฐานรอคำตอบ %d เรื่อง" % r.prayers)
 		for omen in r.get("omens", []):

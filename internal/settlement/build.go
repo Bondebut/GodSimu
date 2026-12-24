@@ -12,6 +12,8 @@ const (
 	// month with and without its upkeep.
 	Repaired = 50
 	Decayed  = 25
+	// Weathered is the same as Decayed where masons know their stone.
+	Weathered = 15
 )
 
 // houseDemand keeps a little spare room for growing families.
@@ -56,7 +58,7 @@ func RaiseHouse(w *world.State) bool {
 	s := &w.Settlement
 	site, best := -1, int64(0)
 	w.EachInReach(func(i int, t *world.Tile, dist int64) {
-		if t.Biome == world.Water || t.Biome == world.Mountain || t.Field ||
+		if !t.Biome.Dry() || t.Field ||
 			t.Building != world.NoBuilding || t.Sacred || t.Houses >= housesPerTile {
 			return
 		}
@@ -129,8 +131,8 @@ func FinishProject(w *world.State) {
 	*p = world.Project{}
 }
 
-// buildingSite is the nearest free tile: rock for quarries and mines, open or
-// wooded ground for the rest. A temple goes up on holy ground if there is any.
+// buildingSite is the nearest free tile: rock for quarries and mines, the seaside
+// for a harbour, open or wooded ground for the rest. A temple goes up on holy ground if there is any.
 func buildingSite(w *world.State, kind world.BuildingKind) int {
 	site, best := -1, int64(0)
 	if kind == world.Temple {
@@ -142,7 +144,10 @@ func buildingSite(w *world.State, kind world.BuildingKind) int {
 	}
 	onRock := kind == world.Quarry || kind == world.Mine
 	w.EachInReach(func(i int, t *world.Tile, dist int64) {
-		if t.Biome == world.Water || (t.Biome == world.Mountain) != onRock || t.Field || t.Sacred || t.Built() {
+		if !t.Biome.Dry() && t.Biome != world.Mountain || (t.Biome == world.Mountain) != onRock || t.Field || t.Sacred || t.Built() {
+			return
+		}
+		if kind == world.Harbour && !shore(w, i) {
 			return
 		}
 		if site < 0 || dist < best {
@@ -172,7 +177,11 @@ func maintain(w *world.State) {
 		if w.Day() < w.Grace.ShieldUntil {
 			continue
 		}
-		b.Condition -= Decayed
+		if s.Knows(world.Masonry) {
+			b.Condition -= Weathered
+		} else {
+			b.Condition -= Decayed
+		}
 		if b.Condition <= 0 {
 			w.Tiles[b.Tile].Building = world.NoBuilding
 			w.Emit("BUILDING_LOST", map[string]int64{"building": int64(b.Kind)})
@@ -185,4 +194,15 @@ func maintain(w *world.State) {
 		}
 		s.Project = world.Project{}
 	}
+}
+
+// shore reports whether a tile lies beside the sea.
+func shore(w *world.State, i int) bool {
+	x, y := i%w.Width, i/w.Width
+	for _, d := range [...][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
+		if w.Inside(x+d[0], y+d[1]) && w.At(x+d[0], y+d[1]).Biome == world.Sea {
+			return true
+		}
+	}
+	return false
 }

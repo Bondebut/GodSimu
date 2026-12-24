@@ -185,7 +185,7 @@ func TestLoadContinuesOldRules(t *testing.T) {
 // the god sleeps or answers every prayer it can.
 func TestVillagesEndure(t *testing.T) {
 	t.Parallel()
-	for people, seeds := range [race.Count]uint64{race.Human: 12, race.Elf: 6, race.Dwarf: 6} {
+	for people, seeds := range [race.Count]uint64{race.Human: 12, race.Elf: 6, race.Dwarf: 6, race.Orc: 6, race.Lizardfolk: 6, race.Insectoid: 6} {
 		for seed := uint64(1); seed <= seeds; seed++ {
 			// Half the worlds have an attentive god.
 			care := seed%2 == 0

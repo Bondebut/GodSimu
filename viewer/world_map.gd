@@ -1,16 +1,25 @@
 extends Control
-## The whole continent seen from above: who rules where, the towns, and the
+## The whole world seen from above, each continent apart: who rules where, the towns, and the
 ## caravans on their way.
 
 signal picked(region: int)
 
 const Text := preload("res://text.gd")
-const LAND: Array[Color] = [Color("3f7fae"), Color("8fb573"), Color("5c8f58"), Color("8b8f98")]
+const SEA := Color("2c5f82")
+const LAND: Array[Color] = [Color("3f7fae"), Color("8fb573"), Color("5c8f58"), Color("8b8f98"),
+	SEA, Color("dcc484"), Color("6f8558"), Color("aeb596"),
+]
 const REGION_TILES := 64.0
+## Where each continent lies on the chart, in regions, by how many there are.
+const GAP := 0.5
+const CHART := [[], [Vector2(0, 0)], [Vector2(0, 0), Vector2(1, 0)], [Vector2(0, 0), Vector2(1, 0), Vector2(0.5, 1)]]
 
 var texture: ImageTexture
 var cols := 1
 var rows := 1
+var span := 1 # columns of a continent
+var lands := 1
+var zones: Array = []
 var globe := {}
 var chosen := 0
 var on_screen := 0
@@ -19,6 +28,9 @@ var on_screen := 0
 func setup(scene: Dictionary) -> void:
 	cols = int(scene.cols)
 	rows = int(scene.rows)
+	span = int(scene.span) if scene.span > 0 else cols
+	lands = cols / span
+	zones = scene.zones
 	on_screen = int(scene.region)
 	chosen = on_screen
 	var across: int = scene.land.size() / (rows * cols * 16) * cols
@@ -38,35 +50,59 @@ func show_globe(new_globe: Dictionary) -> void:
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var at: Vector2 = (event.position - _corner()) / (_scale() * REGION_TILES)
-		if Rect2(0, 0, cols, rows).has_point(at):
-			chosen = int(at.y) * cols + int(at.x)
-			picked.emit(chosen)
-			queue_redraw()
+		for i in cols * rows:
+			if _square(i).has_point(event.position):
+				chosen = i
+				picked.emit(chosen)
+				queue_redraw()
 
 
 func _scale() -> float:
-	return minf(size.x / (cols * REGION_TILES), size.y / (rows * REGION_TILES))
+	var whole := _chart() * REGION_TILES
+	return minf(size.x / whole.x, size.y / whole.y)
+
+
+## The size of the whole chart, in regions.
+func _chart() -> Vector2:
+	var most := Vector2.ZERO
+	for at: Vector2 in CHART[lands]:
+		most = most.max(at)
+	return Vector2(span, rows) + most * Vector2(span + GAP, rows + GAP)
+
+
+## The corner of a region on the chart, in regions.
+func _cell(region: int) -> Vector2:
+	var column := region % cols
+	return _shore(column / span) + Vector2(column % span, region / cols)
+
+
+func _shore(land: int) -> Vector2:
+	return CHART[lands][land] * Vector2(span + GAP, rows + GAP)
 
 
 func _corner() -> Vector2:
-	return (size - Vector2(cols, rows) * REGION_TILES * _scale()) / 2
+	return (size - _chart() * REGION_TILES * _scale()) / 2
 
 
 func _place(region: int) -> Vector2:
 	var r: Dictionary = globe.regions[region]
-	return _corner() + (Vector2(region % cols, region / cols) * REGION_TILES + Vector2(r.x, r.y)) * _scale()
+	return _corner() + (_cell(region) * REGION_TILES + Vector2(r.x, r.y)) * _scale()
 
 
 func _square(region: int) -> Rect2:
 	var side := REGION_TILES * _scale()
-	return Rect2(_corner() + Vector2(region % cols, region / cols) * side, Vector2(side, side))
+	return Rect2(_corner() + _cell(region) * side, Vector2(side, side))
 
 
 func _draw() -> void:
 	if globe.is_empty():
 		return
-	draw_texture_rect(texture, Rect2(_corner(), Vector2(cols, rows) * REGION_TILES * _scale()), false)
+	var side := REGION_TILES * _scale()
+	if lands > 1:
+		draw_rect(Rect2(Vector2.ZERO, size), SEA)
+	for land in lands:
+		var picture := texture.get_size() / Vector2(lands, 1)
+		draw_texture_rect_region(texture, Rect2(_corner() + _shore(land) * side, Vector2(span, rows) * side), Rect2(Vector2(land * picture.x, 0), picture))
 	for i in globe.regions.size():
 		_draw_region(i)
 	for c in globe.caravans:
@@ -104,18 +140,20 @@ func _draw_town(i: int) -> void:
 	if r.population == 0:
 		return
 	var at := _place(i)
-	var radius := 5 + sqrt(r.population) / 4
+	var small := _square(i).size.x < 80 # there is only room for a name
+	var radius := 5 + sqrt(r.population) / (8 if small else 4)
 	draw_circle(at, radius + 2, Color(0.07, 0.1, 0.14))
 	draw_circle(at, radius, Text.god_color(r.ruler))
 	if r.hungry:
 		draw_circle(at, radius * 0.45, Color("c0392b"))
 	var font := get_theme_font("font", "Label")
+	var letters := 10 if small else 14 if lands == 1 else 12
 	for pass_ in 2:
 		var ink := Color(0.07, 0.1, 0.14) if pass_ == 0 else Color.WHITE
-		var spot := Vector2(_square(i).position.x, at.y + radius + 17)
-		for line in [r.name, "%d คน" % r.population]:
+		var spot := Vector2(_square(i).position.x, at.y + radius + letters + 3)
+		for line in [r.name] if small else [r.name, "%d คน" % r.population]:
 			if pass_ == 0:
-				draw_string_outline(font, spot, line, HORIZONTAL_ALIGNMENT_CENTER, _square(i).size.x, 14, 5, ink)
+				draw_string_outline(font, spot, line, HORIZONTAL_ALIGNMENT_CENTER, _square(i).size.x, letters, 5, ink)
 			else:
-				draw_string(font, spot, line, HORIZONTAL_ALIGNMENT_CENTER, _square(i).size.x, 14, ink)
-			spot.y += 16
+				draw_string(font, spot, line, HORIZONTAL_ALIGNMENT_CENTER, _square(i).size.x, letters, ink)
+			spot.y += letters + 2

@@ -65,7 +65,7 @@ func target(w *world.State, p world.Power) int {
 				lack = t.SoilMax - t.Soil
 			}
 		case world.Growth:
-			if t.Biome == world.Forest && !t.Field && !t.Built() {
+			if t.Biome.Wild() && !t.Field && !t.Built() {
 				lack = t.TreeCap() - t.Trees
 			}
 		}
