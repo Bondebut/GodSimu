@@ -1,6 +1,6 @@
 # EON: Gods of the Living World
 
-ต้นแบบจำลองโลก (Milestone 1): หมู่บ้านที่ปลูกข้าว ตัดไม้ สร้างบ้าน อดอยาก และฟื้นตัวเองได้โดยไม่มีผู้เล่นสั่ง
+ต้นแบบอารยธรรม (Milestone 2): หมู่บ้านของมนุษย์ เอลฟ์ หรือคนแคระ ที่มีครอบครัว อาชีพ โรงงาน ตลาด และสภาที่เลือกนโยบายเองได้โดยไม่มีผู้เล่นสั่ง
 
 - [กติกาจำลองโลก](docs/world-simulation.md)
 - `internal/`, `cmd/` แกนจำลอง (Go 1.27)
@@ -11,6 +11,8 @@
 ```sh
 go run ./cmd/simulation -seed 9 -years 60          # ตารางรายปี
 go run ./cmd/simulation -seed 9 -replay out.json   # บันทึกไว้เปิดในหน้าจอดูโลก
+go run ./cmd/simulation -race dwarf                # เผ่า: human, elf, dwarf
+go run ./cmd/simulation -policy industry           # ตรึงนโยบาย: balanced, food, industry (auto = ให้สภาเลือก)
 go run ./cmd/simulation -save world.json           # แล้วเล่นต่อด้วย -load world.json
 go test ./...
 ```

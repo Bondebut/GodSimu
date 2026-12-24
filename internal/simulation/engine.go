@@ -6,8 +6,11 @@ import (
 	"fmt"
 
 	"github.com/Bondebut/GodSimu/internal/climate"
+	"github.com/Bondebut/GodSimu/internal/council"
+	"github.com/Bondebut/GodSimu/internal/economy"
 	"github.com/Bondebut/GodSimu/internal/ecosystem"
 	"github.com/Bondebut/GodSimu/internal/population"
+	"github.com/Bondebut/GodSimu/internal/race"
 	"github.com/Bondebut/GodSimu/internal/settlement"
 	"github.com/Bondebut/GodSimu/internal/world"
 )
@@ -23,13 +26,16 @@ type System interface {
 type Engine struct{ systems []System }
 
 // New returns the engine with every system registered. The order is part of the
-// rules: weather first, then nature, then what people make of it.
+// rules: weather first, then nature, then what people make of it, and last what the
+// council decides from the outcome.
 func New() *Engine {
 	return &Engine{systems: []System{
 		climate.System{},
 		ecosystem.System{},
 		settlement.System{},
 		population.System{},
+		economy.System{},
+		council.System{},
 	}}
 }
 
@@ -69,12 +75,28 @@ func (e *Engine) Run(ctx context.Context, w *world.State, ticks int64) error {
 // Validate reports a state that no correct rule could produce.
 func Validate(w *world.State) error {
 	s := &w.Settlement
-	if s.Food < 0 || s.Wood < 0 {
-		return fmt.Errorf("negative store: food %d, wood %d", s.Food, s.Wood)
+	for good, n := range s.Stock {
+		if n < 0 {
+			return fmt.Errorf("negative store of %s: %d", world.Good(good), n)
+		}
 	}
-	for age, c := range s.People.Cohorts {
-		if c[0] < 0 || c[1] < 0 {
-			return fmt.Errorf("negative number of people aged %d", age)
+	// Going through every family is slow, and a fault there does not heal, so
+	// once a month is enough to catch it.
+	if w.Day()%world.DaysPerMonth == 0 {
+		if err := validatePeople(s); err != nil {
+			return err
+		}
+	}
+	sites := len(s.Buildings)
+	for _, b := range s.Buildings {
+		if w.Tiles[b.Tile].Building != b.Kind {
+			return fmt.Errorf("no %s on tile %d", b.Kind, b.Tile)
+		}
+	}
+	if s.Project.Started {
+		sites++
+		if w.Tiles[s.Project.Tile].Building != s.Project.Kind {
+			return fmt.Errorf("no %s going up on tile %d", s.Project.Kind, s.Project.Tile)
 		}
 	}
 	var houses int64
@@ -83,10 +105,55 @@ func Validate(w *world.State) error {
 		if t.Trees < 0 || t.Trees > t.TreeCap() || t.Soil < 0 || t.Soil > t.SoilMax {
 			return fmt.Errorf("tile %d out of range: %+v", i, *t)
 		}
+		if t.Building != world.NoBuilding {
+			sites--
+		}
+		if t.Built() && t.Field || t.Houses > 0 && t.Building != world.NoBuilding {
+			return fmt.Errorf("tile %d is used twice: %+v", i, *t)
+		}
 		houses += t.Houses
+	}
+	if sites != 0 {
+		return fmt.Errorf("the map has %d fewer building sites than the books", sites)
 	}
 	if houses != s.Houses {
 		return fmt.Errorf("%d houses on the map, %d on the books", houses, s.Houses)
+	}
+	return nil
+}
+
+// validatePeople checks that the two levels of detail agree, that families hang
+// together and that no coin has appeared or vanished.
+func validatePeople(s *world.Settlement) error {
+	p := &s.People
+	var cohorts [race.MaxAge][2]int64
+	members := map[int64]bool{}
+	for i := range p.Persons {
+		n := &p.Persons[i]
+		cohorts[n.Age][n.Sex]++
+		members[n.Home] = true
+		if n.Spouse != 0 {
+			if m := p.Person(n.Spouse); m == nil || m.Spouse != n.ID || m.Home != n.Home {
+				return fmt.Errorf("person %d has a broken marriage", n.ID)
+			}
+		}
+	}
+	if cohorts != p.Cohorts {
+		return fmt.Errorf("the cohorts do not match the %d people", len(p.Persons))
+	}
+	coins := s.Market.Treasury
+	for _, h := range p.Households {
+		if h.Coins < 0 || !members[h.ID] {
+			return fmt.Errorf("household %d is empty or in debt: %d", h.ID, h.Coins)
+		}
+		delete(members, h.ID)
+		coins += h.Coins
+	}
+	if len(members) > 0 {
+		return fmt.Errorf("%d households are missing", len(members))
+	}
+	if want := s.Market.CoinsIn - s.Market.CoinsOut; coins != want || s.Market.Treasury < 0 {
+		return fmt.Errorf("%d coins in the village, %d on the books", coins, want)
 	}
 	return nil
 }

@@ -1,6 +1,10 @@
 package world
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/Bondebut/GodSimu/internal/race"
+)
 
 const (
 	MapSize = 64 // 2 x 2 chunks of 32 x 32 tiles
@@ -30,14 +34,15 @@ func noise(r *Rand, cell int) []int64 {
 	return out
 }
 
-// New builds a world with one young settlement on the first day of spring.
-func New(seed uint64) (*State, error) {
+// New builds a world with one young settlement of the given race on the first day
+// of spring.
+func New(seed uint64, people race.ID) (*State, error) {
 	// Some landscapes have nowhere to settle; draw again rather than fail.
 	for attempt := range int64(64) {
 		w := &State{Rules: RulesVersion, Seed: seed, Width: MapSize, Height: MapSize}
 		w.shapeLand(NewRand(seed, StreamTerrain, attempt))
-		if x, y, ok := w.bestSite(); ok {
-			w.found(x, y)
+		if x, y, ok := w.bestSite(race.Get(people)); ok {
+			w.found(x, y, people)
 			return w, nil
 		}
 	}
@@ -80,8 +85,9 @@ func (w *State) shapeLand(r *Rand) {
 	}
 }
 
-// bestSite looks for good open soil beside the river with woods in reach.
-func (w *State) bestSite() (bx, by int, ok bool) {
+// bestSite looks for good open soil beside the river with woods and rock in
+// reach, weighed by what the race likes.
+func (w *State) bestSite(r *race.Race) (bx, by int, ok bool) {
 	const margin, reach = 13, int(Reach / One)
 	best := int64(-1)
 	for y := margin; y < w.Height-margin; y++ {
@@ -89,7 +95,7 @@ func (w *State) bestSite() (bx, by int, ok bool) {
 			if w.At(x, y).Biome != Grassland {
 				continue
 			}
-			var open, openTiles, wood int64
+			var open, openTiles, wood, rock int64
 			river := false
 			for ty := y - reach; ty <= y+reach; ty++ {
 				for tx := x - reach; tx <= x+reach; tx++ {
@@ -106,14 +112,16 @@ func (w *State) bestSite() (bx, by int, ok bool) {
 						openTiles++
 					case Forest:
 						wood += One
+					case Mountain:
+						rock += One
 					}
 				}
 			}
-			if !river || openTiles < 120 || wood < 40*One {
+			if !river || openTiles < 120 || wood < 40*One || rock < 4*One {
 				continue
 			}
-			// Woods beyond 150 tiles add nothing.
-			if score := open + 2*min(wood, 150*One); score > best {
+			// Woods beyond 150 tiles and rock beyond 40 add nothing.
+			if score := open + r.LikesWoods*min(wood, 150*One) + r.LikesRock*min(rock, 40*One); score > best {
 				best, bx, by, ok = score, x, y, true
 			}
 		}
@@ -121,22 +129,41 @@ func (w *State) bestSite() (bx, by int, ok bool) {
 	return bx, by, ok
 }
 
-func (w *State) found(x, y int) {
+// CoinsPerSettler is the purse each newcomer brings, milli-coins.
+const CoinsPerSettler = 20 * One
+
+func (w *State) found(x, y int, people race.ID) {
 	s := &w.Settlement
-	*s = Settlement{Name: "Greenhaven", X: x, Y: y, Tier: Outpost, Houses: 10}
+	*s = Settlement{Name: "Greenhaven", Race: people, X: x, Y: y, Tier: Outpost, Houses: 10}
 	home := w.At(x, y)
 	home.Houses, home.Trees = s.Houses, 0
 	p := &s.People
 	p.Nutrition, p.Warmth = 1_000_000, 1_000_000
-	for age := 18; age < 38; age++ { // 40 adults
-		p.Cohorts[age] = [2]int64{1, 1}
+	r := s.Traits()
+	draw := NewRand(w.Seed, StreamPeople, 0)
+	for i := range 20 { // couples, each with a child
+		age := r.Adult + 3 + i*(r.Elder-r.Adult)/45
+		w.Settle(draw, age, age, []int{max((i%10+1)*r.Adult/15, 1)})
 	}
-	for age := 1; age < 11; age++ { // 20 children
-		p.Cohorts[age] = [2]int64{1, 1}
-	}
-	s.Food = p.Total() * 240 * One
-	s.Wood = 150 * One
+	s.Stock[Food] = p.Total() * 240 * One
+	s.Stock[Wood] = 150 * One
 	s.Farm.YieldGuess = 1200 * One
 	w.Climate = Climate{Temperature: 8 * One, Rain: One, Moisture: 600}
 	w.Emit("SETTLEMENT_FOUNDED", map[string]int64{"population": p.Total(), "x": int64(x), "y": int64(y)})
+}
+
+// Settle adds a married couple and their children as a new household.
+func (w *State) Settle(r *Rand, wifeAge, husbandAge int, children []int) {
+	s := &w.Settlement
+	p, traits := &s.People, s.Traits()
+	coins := int64(2+len(children)) * CoinsPerSettler
+	home := p.AddHousehold(int(r.Intn(int64(len(traits.Family)))), coins)
+	s.Market.CoinsIn += coins
+	given := func() int { return int(r.Intn(int64(len(traits.Given)))) }
+	wife := p.Add(Person{Home: home, Given: given(), Sex: Female, Age: wifeAge})
+	husband := p.Add(Person{Home: home, Given: given(), Sex: Male, Age: husbandAge, Spouse: wife})
+	p.Person(wife).Spouse = husband
+	for _, age := range children {
+		p.Add(Person{Home: home, Given: given(), Sex: Sex(r.Intn(2)), Age: age, Mother: wife, Father: husband})
+	}
 }

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/Bondebut/GodSimu/internal/race"
 )
 
 // One is 1.0 in milli-units.
@@ -14,7 +16,7 @@ const One = 1000
 
 // RulesVersion changes whenever the rules or their numbers change. A saved world
 // can only be continued under the rules that produced it.
-const RulesVersion = 1
+const RulesVersion = 2
 
 type Biome uint8
 
@@ -34,7 +36,12 @@ type Tile struct {
 	Cleared bool  `json:"c,omitempty"` // ploughed before and not yet overgrown
 	Field   bool  `json:"f,omitempty"` // under crop this year
 	Houses  int64 `json:"h,omitempty"`
+	// Building is the workshop or public building here, if any.
+	Building BuildingKind `json:"w,omitempty"`
 }
+
+// Built reports whether houses or another building stand on the tile.
+func (t *Tile) Built() bool { return t.Houses > 0 || t.Building != NoBuilding }
 
 // TreeCap is how much wood the tile can carry when left alone.
 func (t *Tile) TreeCap() int64 {
@@ -60,37 +67,6 @@ type Climate struct {
 	DroughtDeficit int64 `json:"drought_deficit"`
 }
 
-const MaxAge = 100
-
-type Sex int
-
-const (
-	Female Sex = iota
-	Male
-)
-
-// Population counts people by age in years and sex.
-type Population struct {
-	Cohorts    [MaxAge][2]int64 `json:"cohorts"`
-	Nutrition  int64            `json:"nutrition"` // millionths; 1,000,000 is well fed
-	Warmth     int64            `json:"warmth"`    // millionths
-	Births     int64            `json:"births"`
-	Deaths     int64            `json:"deaths"`
-	Starved    int64            `json:"starved"` // the part of Deaths due to hunger or cold
-	Immigrants int64            `json:"immigrants"`
-	Emigrants  int64            `json:"emigrants"`
-}
-
-func (p *Population) Count(fromAge, toAge int) int64 {
-	var n int64
-	for a := fromAge; a <= toAge; a++ {
-		n += p.Cohorts[a][Female] + p.Cohorts[a][Male]
-	}
-	return n
-}
-
-func (p *Population) Total() int64 { return p.Count(0, MaxAge-1) }
-
 // Farm follows one year's crop from planning to harvest. Work is in
 // milli-worker-days.
 type Farm struct {
@@ -105,15 +81,6 @@ type Farm struct {
 	HarvestDone int64 `json:"harvest_done"`
 	Gathered    int64 `json:"gathered"`
 	YieldGuess  int64 `json:"yield_guess"` // what the villagers expect of one field
-}
-
-// Labour is how the last tick's work was shared out, in milli-worker-days.
-type Labour struct {
-	Farm   int64 `json:"farm"`
-	Forage int64 `json:"forage"`
-	Wood   int64 `json:"wood"`
-	Build  int64 `json:"build"`
-	Idle   int64 `json:"idle"`
 }
 
 type Tier int
@@ -134,15 +101,19 @@ type Settlement struct {
 	X          int        `json:"x"`
 	Y          int        `json:"y"`
 	Tier       Tier       `json:"tier"`
-	Food       int64      `json:"food"` // milli-rations; a ration feeds an adult for a day
-	Wood       int64      `json:"wood"` // milli-units
+	Race       race.ID    `json:"race"`
+	Stock      Stock      `json:"stock"`
 	Houses     int64      `json:"houses"`
 	HouseWork  int64      `json:"house_work"` // work done on the house being built
 	ForageYear int64      `json:"forage_year"`
 	ForageLast int64      `json:"forage_last"`
 	Hungry     bool       `json:"hungry"`
 	Farm       Farm       `json:"farm"`
-	Labour     Labour     `json:"labour"`
+	Buildings  []Building `json:"buildings,omitempty"`
+	Project    Project    `json:"project"`
+	Hands      Hands      `json:"hands"` // skilled work each job can do today
+	Council    Council    `json:"council"`
+	Market     Market     `json:"market"`
 	People     Population `json:"people"`
 }
 
@@ -152,6 +123,7 @@ type Event struct {
 	Tick    int64            `json:"tick"`
 	Type    string           `json:"event_type"`
 	Payload map[string]int64 `json:"payload,omitempty"`
+	Name    string           `json:"name,omitempty"`
 }
 
 type State struct {
@@ -177,8 +149,13 @@ func (w *State) Inside(x, y int) bool {
 }
 
 func (w *State) Emit(kind string, payload map[string]int64) {
+	w.EmitNamed("", kind, payload)
+}
+
+// EmitNamed records an event about one named person or family.
+func (w *State) EmitNamed(name, kind string, payload map[string]int64) {
 	w.NextEvent++
-	w.Events = append(w.Events, Event{ID: w.NextEvent, Tick: w.Tick, Type: kind, Payload: payload})
+	w.Events = append(w.Events, Event{ID: w.NextEvent, Tick: w.Tick, Type: kind, Payload: payload, Name: name})
 }
 
 // DrainEvents returns the pending events and empties the outbox.
@@ -228,6 +205,9 @@ func Load(path string) (*State, error) {
 	if w.Width <= 0 || w.Height <= 0 || len(w.Tiles) != w.Width*w.Height {
 		return nil, fmt.Errorf("%s: map size does not match its tiles", path)
 	}
+	if s := &w.Settlement; s.Race < 0 || s.Race >= race.Count {
+		return nil, fmt.Errorf("%s: unknown race %d", path, s.Race)
+	}
 	return w, nil
 }
 
@@ -241,4 +221,30 @@ func Distance(x1, y1, x2, y2 int) int64 {
 	dx, dy := int64(x1-x2), int64(y1-y2)
 	dx, dy = max(dx, -dx), max(dy, -dy)
 	return max(dx, dy)*One + min(dx, dy)*400
+}
+
+// EachInReach visits the land the villagers can walk to, in a fixed order.
+func (w *State) EachInReach(visit func(i int, t *Tile, dist int64)) {
+	s := &w.Settlement
+	const r = Reach / One
+	for y := max(s.Y-r, 0); y <= min(s.Y+r, w.Height-1); y++ {
+		for x := max(s.X-r, 0); x <= min(s.X+r, w.Width-1); x++ {
+			if d := Distance(s.X, s.Y, x, y); d <= Reach {
+				visit(y*w.Width+x, w.At(x, y), d)
+			}
+		}
+	}
+}
+
+// ForestCover is the wood standing within the settlement's reach, as a percent
+// of what that land could carry.
+func (w *State) ForestCover() int64 {
+	var trees, limit int64
+	w.EachInReach(func(_ int, t *Tile, _ int64) {
+		if t.Biome == Forest {
+			trees += t.Trees
+			limit += t.TreeCap()
+		}
+	})
+	return trees * 100 / max(limit, 1)
 }
