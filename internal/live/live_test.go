@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,7 +28,7 @@ func start(t *testing.T, path string) (addr string, stop func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w, err := Open(path)
+	w, err := Open(path, "letmein")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,12 +82,19 @@ func (c *client) until(kind string) Reply {
 	return Reply{}
 }
 
+// join greets the server as one of several players.
+func join(name string) Wish {
+	return Wish{Do: "join", Version: simulation.ViewerVersion, Key: "the long secret of " + name}
+}
+
 func TestPlayAWorldAndComeBack(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "world.json")
 	addr, stop := start(t, path)
 	c := dial(t, addr)
-	c.say(Wish{Do: "join", Version: simulation.ViewerVersion})
-	c.until("empty")
+	c.say(join("mira"))
+	if r := c.until("empty"); !r.Host {
+		t.Error("a player on this computer is not the host")
+	}
 	c.say(Wish{Do: "cast", Power: "rain"})
 	if r := c.until("refused"); r.Why != "no_world" {
 		t.Errorf("refused with %q", r.Why)
@@ -96,6 +104,7 @@ func TestPlayAWorldAndComeBack(t *testing.T) {
 	if r.Scene.Avatar.Name != "Mira" || r.Scene.Race != "elf" || len(r.Scene.Biomes) != r.Scene.Width*r.Scene.Height || r.Pace != 1 {
 		t.Errorf("unexpected scene for %+v", r.Scene.Avatar)
 	}
+	home := r.Scene.Region
 	c.say(Wish{Do: "pace", Pace: 30})
 	var day int64
 	for day < 40 {
@@ -103,7 +112,7 @@ func TestPlayAWorldAndComeBack(t *testing.T) {
 	}
 	c.say(Wish{Do: "pace", Pace: Paused})
 	c.until("done")
-	c.say(Wish{Do: "cast", Power: "growth", Tile: -1})
+	c.say(Wish{Do: "cast", Region: home, Power: "growth", Tile: -1})
 	if r := c.until("refused"); r.Why != "out_of_reach" {
 		t.Errorf("refused with %q", r.Why)
 	}
@@ -111,7 +120,7 @@ func TestPlayAWorldAndComeBack(t *testing.T) {
 	if r := c.until("refused"); r.Why != "unknown" {
 		t.Errorf("refused with %q", r.Why)
 	}
-	c.say(Wish{Do: "cast", Power: "hearth"})
+	c.say(Wish{Do: "cast", Region: home, Power: "hearth"})
 	c.until("done")
 	f := c.until("frame").Frame
 	if f.God.Lasting["hearth"] == 0 || len(f.Events) == 0 {
@@ -122,7 +131,7 @@ func TestPlayAWorldAndComeBack(t *testing.T) {
 	addr, stop = start(t, path)
 	defer stop()
 	c = dial(t, addr)
-	c.say(Wish{Do: "join", Version: simulation.ViewerVersion})
+	c.say(join("mira"))
 	if r := c.until("world"); r.Frame.Day != f.Day || r.Frame.God.Lasting["hearth"] == 0 || r.Pace != Real {
 		t.Errorf("came back on day %d at pace %d, left on day %d", r.Frame.Day, r.Pace, f.Day)
 	}
@@ -148,25 +157,178 @@ func TestStrangersAreTurnedAway(t *testing.T) {
 		}
 	}
 	c := dial(t, addr)
-	c.say(Wish{Do: "join", Version: 1})
+	c.say(Wish{Do: "join", Version: 1, Key: join("mira").Key})
 	if r := c.until("refused"); r.Why != "version" {
 		t.Errorf("an old viewer was refused with %q", r.Why)
 	}
 }
 
-func TestSecondPlayerTakesTheSeat(t *testing.T) {
+func TestASecondWindowTakesTheSeat(t *testing.T) {
 	addr, stop := start(t, filepath.Join(t.TempDir(), "world.json"))
 	defer stop()
 	first, second := dial(t, addr), dial(t, addr)
-	first.say(Wish{Do: "join", Version: simulation.ViewerVersion})
+	first.say(join("mira"))
 	first.until("empty")
-	second.say(Wish{Do: "join", Version: simulation.ViewerVersion})
+	second.say(join("mira"))
 	second.until("empty")
 	if first.lines.Scan() {
-		t.Error("the first player still hears the world")
+		t.Error("the first window still hears the world")
 	}
 	second.say(Wish{Do: "create", Seed: 1, Race: "human"})
 	second.until("world")
+}
+
+func TestTwoPlayersShareAWorld(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "world.json")
+	addr, stop := start(t, path)
+	mira, toma := dial(t, addr), dial(t, addr)
+	mira.say(join("mira"))
+	mira.until("empty")
+	toma.say(join("toma"))
+	toma.until("empty")
+
+	mira.say(Wish{Do: "create", Seed: 1, Race: "human", Avatar: world.Avatar{Name: "Mira"}, Others: 1})
+	mira.until("world")
+	mira.say(Wish{Do: "pace", Pace: Paused})
+	mira.until("done")
+	if r := toma.until("lobby"); len(r.Names) != 2 || r.Names[0] != "Mira" {
+		t.Errorf("the lobby shows %v", r.Names)
+	}
+	toma.say(Wish{Do: "propose", God: 1, Kind: "trade"})
+	if r := toma.until("refused"); r.Why != "no_god" {
+		t.Errorf("refused with %q", r.Why)
+	}
+	toma.say(Wish{Do: "enter", Race: "elf", Avatar: world.Avatar{Name: "Toma"}})
+	r := toma.until("world")
+	if r.Scene.You != 3 || r.Scene.Avatar.Name != "Toma" || len(r.Frame.Globe.Gods) != 3 {
+		t.Fatalf("Toma came in as god %d of %d", r.Scene.You, len(r.Frame.Globe.Gods))
+	}
+	home := r.Scene.Region
+	toma.say(Wish{Do: "enter", Race: "elf"})
+	if r := toma.until("refused"); r.Why != "already_a_god" {
+		t.Errorf("refused with %q", r.Why)
+	}
+
+	// An offer goes from one screen to the other and back.
+	toma.say(Wish{Do: "propose", God: 1, Kind: "trade"})
+	toma.until("done")
+	var offer int64
+	for offer == 0 {
+		for _, o := range mira.until("frame").Frame.Globe.Offers {
+			offer = o.ID
+		}
+	}
+	mira.say(Wish{Do: "answer", Offer: offer, Accept: true})
+	mira.until("done")
+	for {
+		if toma.until("frame").Frame.Globe.Gods[0].Stance == "trade" {
+			break
+		}
+	}
+
+	// Looking at another land, and doing there what only its ruler may do.
+	mira.say(Wish{Do: "look", Region: home})
+	if r := mira.until("world"); r.Scene.Region != home || r.Scene.Race != "elf" || r.Scene.You != 1 {
+		t.Errorf("looking at region %d showed region %d", home, r.Scene.Region)
+	}
+	mira.say(Wish{Do: "decree", Region: home, Zealous: true})
+	if r := mira.until("refused"); r.Why != "not_your_land" {
+		t.Errorf("refused with %q", r.Why)
+	}
+	mira.say(Wish{Do: "look", Region: 99})
+	mira.until("refused")
+
+	// Toma leaves and Mira sees it. Nobody else learns the secret.
+	toma.conn.Close()
+	mira.say(Wish{Do: "pace", Pace: 5})
+	for {
+		mira.until("frame")
+		if data := mira.lines.Text(); strings.Contains(data, hash(join("toma").Key)) || strings.Contains(data, hash(join("mira").Key)) {
+			t.Fatal("a key was sent out")
+		}
+		var r Reply
+		json.Unmarshal(mira.lines.Bytes(), &r)
+		if r.Frame.Globe.Gods[2].Away {
+			break
+		}
+	}
+	stop()
+
+	addr, stop = start(t, path)
+	defer stop()
+	toma = dial(t, addr)
+	toma.say(join("toma"))
+	if r := toma.until("world"); r.Scene.You != 3 || r.Frame.Globe.Gods[2].Away || !r.Frame.Globe.Gods[0].Away {
+		t.Errorf("Toma came back as god %d", r.Scene.You)
+	}
+}
+
+// afar makes a connection look as if it came from another computer.
+type afar struct{ net.Listener }
+
+type farConn struct{ net.Conn }
+
+func (a afar) Accept() (net.Conn, error) {
+	conn, err := a.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return farConn{conn}, nil
+}
+
+func (farConn) RemoteAddr() net.Addr { return &net.TCPAddr{IP: net.IPv4(192, 168, 1, 7), Port: 5} }
+
+func TestPlayersFromOtherComputersNeedTheCode(t *testing.T) {
+	in, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := Open(filepath.Join(t.TempDir(), "world.json"), "letmein")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error)
+	go w.Serve(ctx, afar{in})
+	go func() { done <- w.Run(ctx) }()
+	defer func() { cancel(); in.Close(); <-done }()
+
+	for _, code := range []string{"", "letmeout"} {
+		c := dial(t, in.Addr().String())
+		wish := join("mira")
+		wish.Code = code
+		c.say(wish)
+		if r := c.until("refused"); r.Why != "bad_code" {
+			t.Errorf("code %q was refused with %q", code, r.Why)
+		}
+		if c.lines.Scan() {
+			t.Errorf("code %q was let in", code)
+		}
+	}
+	c := dial(t, in.Addr().String())
+	wish := join("mira")
+	wish.Code = "letmein"
+	c.say(wish)
+	if r := c.until("empty"); r.Host {
+		t.Error("a guest was taken for the host")
+	}
+	c.say(Wish{Do: "create", Seed: 1, Race: "human"})
+	if r := c.until("refused"); r.Why != "host_only" {
+		t.Errorf("refused with %q", r.Why)
+	}
+}
+
+func TestOnlySoManyConnections(t *testing.T) {
+	addr, stop := start(t, filepath.Join(t.TempDir(), "world.json"))
+	defer stop()
+	for i := range mostConnections {
+		c := dial(t, addr)
+		c.say(join(strings.Repeat("x", i)))
+		c.until("empty")
+	}
+	if c := dial(t, addr); c.lines.Scan() {
+		t.Error("one too many was let in")
+	}
 }
 
 func TestDamagedSaveIsNotReplaced(t *testing.T) {
@@ -174,7 +336,7 @@ func TestDamagedSaveIsNotReplaced(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(path); err == nil {
+	if _, err := Open(path, ""); err == nil {
 		t.Fatal("a damaged save was accepted")
 	}
 	if data, _ := os.ReadFile(path); string(data) != "{" {

@@ -1,17 +1,21 @@
-// Package live keeps one world running and lets one player act on it as its god.
-// The player only sends wishes; the world decides what comes of them.
+// Package live keeps one world running and lets players act on it, each as one of
+// its gods. A player only sends wishes; the world decides what comes of them.
 package live
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log"
 	"os"
+	"slices"
 	"time"
 
+	"github.com/Bondebut/GodSimu/internal/diplomacy"
 	"github.com/Bondebut/GodSimu/internal/divine"
 	"github.com/Bondebut/GodSimu/internal/race"
 	"github.com/Bondebut/GodSimu/internal/simulation"
@@ -37,50 +41,83 @@ const (
 	beat      = 50 * time.Millisecond
 	frameGap  = 100 * time.Millisecond
 	saveEvery = 30 * time.Second
+	// shortestKey is the length a player's secret needs to be hard to guess.
+	shortestKey = 16
+	// mostNews is how many events are kept for each god between two frames, or
+	// while its player is away.
+	mostNews = 200
 )
 
-// Wish is one message from the player.
+// Refusals that come from the seat a player has rather than from the rules of the
+// world.
+const (
+	noWorld  divine.Refusal = "no_world"
+	noGod    divine.Refusal = "no_god"
+	hostOnly divine.Refusal = "host_only"
+	hasGod   divine.Refusal = "already_a_god"
+)
+
+// Wish is one message from a player.
 type Wish struct {
 	Do      string       `json:"do"`
 	Version int          `json:"version"` // join
+	Key     string       `json:"key"`     // join: the secret that proves who plays a god
+	Code    string       `json:"code"`    // join: from other computers
 	Seed    uint64       `json:"seed"`    // create
-	Race    string       `json:"race"`
+	Others  int          `json:"others"`  // create: gods the world plays itself
+	Race    string       `json:"race"`    // create, enter
 	Avatar  world.Avatar `json:"avatar"`
-	Power   string       `json:"power"` // cast, unlock
+	Region  int          `json:"region"` // look, cast, counsel, decree
+	Power   string       `json:"power"`  // cast, unlock
 	Tile    int          `json:"tile"`
 	Faith   int64        `json:"faith"`  // offer
 	Policy  string       `json:"policy"` // counsel
 	Zealous bool         `json:"zealous"`
 	Pace    Pace         `json:"pace"`
+
+	God    int         `json:"god"`    // propose, declare, release: the other side
+	Kind   string      `json:"kind"`   // propose
+	Terms  world.Terms `json:"terms"`  // propose
+	Offer  int64       `json:"offer"`  // answer
+	Accept bool        `json:"accept"` // answer
+	Stance string      `json:"stance"` // declare
+	Rebel  bool        `json:"rebel"`  // release
 }
 
-// Reply is one message to the player.
+// Reply is one message to a player.
 type Reply struct {
-	Type  string            `json:"type"` // empty, world, frame, done or refused
+	// Type is empty when there is no world yet, lobby when the player has no god
+	// in it, or world, frame, done or refused.
+	Type  string            `json:"type"`
 	Do    string            `json:"do,omitempty"`
 	Why   string            `json:"why,omitempty"`
 	Scene *simulation.Scene `json:"scene,omitempty"`
 	Frame *simulation.Frame `json:"frame,omitempty"`
 	Pace  Pace              `json:"pace"`
+	// Host tells a player on the server's own computer, who may make worlds and
+	// set their pace.
+	Host bool `json:"host"`
+	// Names are the gods already here, for the lobby.
+	Names []string `json:"names,omitempty"`
 }
 
 // World is the running world. Only the goroutine in Run touches it.
 type World struct {
 	path   string
+	code   string
 	engine *simulation.Engine
-	state  *world.State // nil until a god has been made
+	globe  *world.Globe // nil until a god has been made
 	pace   Pace
 
-	player  *player
-	lens    *simulation.Lens
-	events  []world.Event
-	shown   time.Time
-	owed    float64 // ticks due but not yet run
+	players []*player
+	news    map[int][]world.Event // by god, not yet shown
+	owed    float64               // ticks due but not yet run
 	last    time.Time
 	unsaved bool
 	saved   time.Time
 
 	inbox chan message
+	seats chan struct{} // one for each open connection
 }
 
 type message struct {
@@ -90,15 +127,23 @@ type message struct {
 }
 
 // Open continues the world saved at path, or waits for a new one to be made.
-func Open(path string) (*World, error) {
-	l := &World{path: path, engine: simulation.New(), pace: Real, inbox: make(chan message)}
-	state, err := world.Load(path)
+// Players from other computers have to know the code; without one they are turned
+// away.
+func Open(path, code string) (*World, error) {
+	l := &World{
+		path: path, code: code, engine: simulation.New(), pace: Real,
+		news: map[int][]world.Event{}, inbox: make(chan message), seats: make(chan struct{}, mostConnections),
+	}
+	globe, err := world.Load(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
 		return nil, err
 	default:
-		l.state = state
+		l.globe = globe
+		for _, god := range globe.Gods {
+			l.depart(god)
+		}
 	}
 	return l, nil
 }
@@ -131,7 +176,7 @@ func (l *World) Run(ctx context.Context) error {
 func (l *World) advance(ctx context.Context, now time.Time) error {
 	passed := now.Sub(l.last)
 	l.last = now
-	if l.state == nil {
+	if l.globe == nil {
 		return nil
 	}
 	switch l.pace {
@@ -145,13 +190,15 @@ func (l *World) advance(ctx context.Context, now time.Time) error {
 	}
 	if ticks := int64(l.owed); ticks > 0 {
 		l.owed -= float64(ticks)
-		if err := l.engine.Run(ctx, l.state, ticks); err != nil {
+		if err := l.engine.Run(ctx, l.globe, ticks); err != nil {
 			return err
 		}
 		l.unsaved = true
 		l.collect()
-		if now.Sub(l.shown) >= frameGap {
-			l.show(now)
+		for _, p := range l.players {
+			if p.god != nil && now.Sub(p.shown) >= frameGap && p.idle() {
+				l.show(p)
+			}
 		}
 	}
 	if l.unsaved && now.Sub(l.saved) >= saveEvery {
@@ -163,31 +210,51 @@ func (l *World) advance(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// collect keeps the latest events for the player. With nobody watching only the
-// newest matter.
+// collect sorts the latest events into what each god gets to hear.
 func (l *World) collect() {
-	const most = 200
-	l.events = append(l.events, l.state.DrainEvents()...)
-	if n := len(l.events) - most; n > 0 {
-		l.events = append([]world.Event(nil), l.events[n:]...)
+	for _, e := range l.globe.DrainEvents() {
+		for _, god := range l.globe.Gods {
+			if !god.Steward && l.hears(god, &e) {
+				l.news[god.ID] = append(l.news[god.ID], e)
+			}
+		}
+	}
+	for id, news := range l.news {
+		if n := len(news) - mostNews; n > 0 {
+			l.news[id] = append([]world.Event(nil), news[n:]...)
+		}
 	}
 }
 
-// show sends a frame unless the player is still busy with earlier ones.
-func (l *World) show(now time.Time) {
-	if l.player == nil || l.lens == nil || !l.player.idle() {
-		return
+// hears reports whether news reaches a god: what happens on their own land or where
+// they are looking, and what the whole world talks about. Offers stay between the
+// two they concern.
+func (l *World) hears(god *world.God, e *world.Event) bool {
+	switch e.Type {
+	case "OFFER", "OFFER_DECLINED":
+		return slices.Contains(e.Gods, god.ID)
+	case "LAND_CHANGED_HANDS", "UPRISING":
+		return true
 	}
-	frame := l.lens.Frame(l.state, l.events)
-	l.events, l.shown = nil, now
-	l.player.send(Reply{Type: "frame", Frame: &frame, Pace: l.pace})
+	if e.Region < 0 || l.globe.Regions[e.Region].Ruler == god.ID {
+		return true
+	}
+	return slices.ContainsFunc(l.players, func(p *player) bool { return p.god == god && p.region == e.Region })
+}
+
+// show sends a frame of what the player is looking at.
+func (l *World) show(p *player) {
+	frame := p.lens.Frame(l.globe, p.god, p.region, l.news[p.god.ID])
+	delete(l.news, p.god.ID)
+	p.shown = time.Now()
+	p.send(Reply{Type: "frame", Frame: &frame, Pace: l.pace, Host: p.host})
 }
 
 func (l *World) save() error {
-	if l.state == nil || !l.unsaved {
+	if l.globe == nil || !l.unsaved {
 		return nil
 	}
-	if err := l.state.Save(l.path); err != nil {
+	if err := l.globe.Save(l.path); err != nil {
 		return err
 	}
 	l.unsaved, l.saved = false, time.Now()
@@ -195,68 +262,141 @@ func (l *World) save() error {
 }
 
 func (l *World) receive(m message) {
+	p := m.from
 	if m.gone {
-		if m.from == l.player {
-			l.leave()
-		}
+		l.leave(p)
 		return
 	}
 	if m.wish.Do == "join" {
-		l.join(m.from, m.wish.Version)
+		l.join(p, m.wish)
 		return
 	}
-	if m.from != l.player {
-		m.from.close() // someone else has taken the seat
+	if !slices.Contains(l.players, p) {
+		p.close() // someone else has taken the seat
 		return
 	}
-	if err := l.grant(m.wish); err != nil {
-		m.from.send(Reply{Type: "refused", Do: m.wish.Do, Why: err.Error(), Pace: l.pace})
+	if err := l.grant(p, m.wish); err != nil {
+		p.send(Reply{Type: "refused", Do: m.wish.Do, Why: err.Error(), Pace: l.pace, Host: p.host})
 		return
 	}
-	m.from.send(Reply{Type: "done", Do: m.wish.Do, Pace: l.pace})
-	if m.wish.Do == "create" {
-		l.introduce()
-		return
+	p.send(Reply{Type: "done", Do: m.wish.Do, Pace: l.pace, Host: p.host})
+	if l.globe != nil {
+		l.collect()
 	}
-	l.collect()
-	// The answer to a wish is worth waiting for, so it does not depend on idle.
-	frame := l.lens.Frame(l.state, l.events)
-	l.events, l.shown = nil, time.Now()
-	m.from.send(Reply{Type: "frame", Frame: &frame, Pace: l.pace})
+	switch m.wish.Do {
+	case "create":
+		for _, other := range l.players {
+			other.god = nil
+			l.introduce(other)
+		}
+	case "enter", "look":
+		l.introduce(p)
+	default:
+		// The answer to a wish is worth waiting for, so it does not depend on idle,
+		// and the others learn of it at once even in a world that stands still.
+		for _, other := range l.players {
+			if other.god != nil && (other == p || other.idle()) {
+				l.show(other)
+			}
+		}
+	}
 }
 
-func (l *World) join(p *player, version int) {
-	if version != simulation.ViewerVersion {
-		p.send(Reply{Type: "refused", Do: "join", Why: "version"})
+// join gives a player their seat. Whoever had it before, from another window or a
+// connection that has died unnoticed, has to go.
+func (l *World) join(p *player, wish Wish) {
+	turnAway := func(why string) {
+		p.send(Reply{Type: "refused", Do: "join", Why: why})
 		p.finish()
+	}
+	switch {
+	case wish.Version != simulation.ViewerVersion:
+		turnAway("version")
+		return
+	case len(wish.Key) < shortestKey:
+		turnAway("bad_key")
 		return
 	}
-	if l.player != nil && l.player != p {
-		l.player.close()
+	key := hash(wish.Key)
+	for _, other := range slices.Clone(l.players) {
+		if other != p && other.key == key {
+			other.close()
+			l.leave(other)
+		}
 	}
-	l.player = p
-	l.introduce()
+	p.key = key
+	if !slices.Contains(l.players, p) {
+		l.players = append(l.players, p)
+	}
+	l.introduce(p)
 }
 
-// introduce shows the whole world to a player who has just come in.
-func (l *World) introduce() {
-	l.lens = nil
-	if l.state == nil {
-		l.player.send(Reply{Type: "empty"})
+func hash(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])
+}
+
+// introduce shows a player where they are: their god's world, or the door to it.
+func (l *World) introduce(p *player) {
+	p.lens = nil
+	if l.globe == nil {
+		p.send(Reply{Type: "empty", Pace: l.pace, Host: p.host})
 		return
 	}
-	l.lens = simulation.NewLens(l.state)
+	if p.god == nil {
+		p.god = l.find(p)
+		if p.god != nil {
+			p.region = p.god.Seat
+			p.god.Away = 0
+			l.unsaved = true
+		}
+	}
+	if p.god == nil {
+		reply := Reply{Type: "lobby", Pace: l.pace, Host: p.host}
+		for _, god := range l.globe.Gods {
+			reply.Names = append(reply.Names, god.Avatar.Name)
+		}
+		p.send(reply)
+		return
+	}
 	l.collect()
-	scene, frame := simulation.NewScene(l.state), l.lens.Frame(l.state, l.events)
-	l.events, l.shown = nil, time.Now()
-	l.player.send(Reply{Type: "world", Scene: &scene, Frame: &frame, Pace: l.pace})
+	p.lens = simulation.NewLens(l.globe.Regions[p.region])
+	scene, frame := simulation.NewScene(l.globe, p.god, p.region), p.lens.Frame(l.globe, p.god, p.region, l.news[p.god.ID])
+	delete(l.news, p.god.ID)
+	p.shown = time.Now()
+	p.send(Reply{Type: "world", Scene: &scene, Frame: &frame, Pace: l.pace, Host: p.host})
 }
 
-// leave slows the world to its own pace when nobody watches, so that a player
-// who closes the game does not come back to a world centuries older.
-func (l *World) leave() {
-	l.player, l.lens = nil, nil
-	if l.pace != Paused {
+// find looks for the god a player's key belongs to. A world made by the simulation
+// command has a god nobody has claimed, who goes to the host.
+func (l *World) find(p *player) *world.God {
+	for _, god := range l.globe.Gods {
+		if god.Key == p.key {
+			return god
+		}
+	}
+	for _, god := range l.globe.Gods {
+		if p.host && god.Key == "" && !god.Steward {
+			god.Key = p.key
+			return god
+		}
+	}
+	return nil
+}
+
+// leave slows the world to its own pace when nobody is left who could, so that a
+// player who closes the game does not come back to a world centuries older.
+func (l *World) leave(p *player) {
+	i := slices.Index(l.players, p)
+	if i < 0 {
+		return
+	}
+	l.players = slices.Delete(l.players, i, i+1)
+	if p.god != nil {
+		l.depart(p.god)
+	}
+	hosted := slices.ContainsFunc(l.players, func(p *player) bool { return p.host })
+	if !hosted && (l.pace != Paused || len(l.players) > 0) {
 		l.pace = Real
 	}
 	if err := l.save(); err != nil {
@@ -264,12 +404,26 @@ func (l *World) leave() {
 	}
 }
 
-func (l *World) grant(wish Wish) error {
-	if wish.Do == "create" {
-		return l.create(wish)
+// depart notes the day a player left their god alone.
+func (l *World) depart(god *world.God) {
+	if !god.Steward && god.Away == 0 {
+		god.Away = l.globe.Day() + 1
+		l.unsaved = true
 	}
-	if l.state == nil {
-		return errors.New("no_world")
+}
+
+func (l *World) grant(p *player, wish Wish) error {
+	switch wish.Do {
+	case "create", "pace":
+		if !p.host {
+			return hostOnly
+		}
+	}
+	if wish.Do == "create" {
+		return l.create(p, wish)
+	}
+	if l.globe == nil {
+		return noWorld
 	}
 	if wish.Do == "pace" {
 		if !wish.Pace.valid() {
@@ -278,45 +432,119 @@ func (l *World) grant(wish Wish) error {
 		l.pace, l.owed = wish.Pace, 0
 		return nil
 	}
-	err := l.wish(wish)
-	if err == nil {
+	if wish.Do == "enter" {
+		return l.enter(p, wish)
+	}
+	if p.god == nil {
+		return noGod
+	}
+	err := l.wish(p, wish)
+	if err == nil && wish.Do != "look" {
 		l.unsaved = true
 	}
 	return err
 }
 
-func (l *World) wish(wish Wish) error {
+func (l *World) wish(p *player, wish Wish) error {
+	g, god := l.globe, p.god
 	switch wish.Do {
-	case "cast", "unlock":
-		p, err := divine.ParsePower(wish.Power)
+	case "look", "cast", "counsel", "decree":
+		if wish.Region < 0 || wish.Region >= len(g.Regions) {
+			return divine.Unknown
+		}
+		w := g.Regions[wish.Region]
+		switch wish.Do {
+		case "look":
+			p.region = wish.Region
+			return nil
+		case "counsel":
+			return divine.Counsel(god, w, wish.Policy)
+		case "decree":
+			return divine.Decree(god, w, wish.Zealous)
+		}
+		power, err := divine.ParsePower(wish.Power)
 		if err != nil {
 			return err
 		}
-		if wish.Do == "unlock" {
-			return divine.Unlock(l.state, p)
+		return divine.Cast(g, god, w, power, wish.Tile)
+	case "unlock":
+		power, err := divine.ParsePower(wish.Power)
+		if err != nil {
+			return err
 		}
-		return divine.Cast(l.state, p, wish.Tile)
+		return divine.Unlock(g, god, power)
 	case "offer":
-		return divine.Offer(l.state, wish.Faith)
-	case "counsel":
-		return divine.Counsel(l.state, wish.Policy)
-	case "decree":
-		return divine.Decree(l.state, wish.Zealous)
+		return divine.Offer(god, wish.Faith)
+	case "propose":
+		for kind := range world.OfferCount {
+			if kind.String() == wish.Kind {
+				return diplomacy.Propose(g, god.ID, wish.God, kind, wish.Terms)
+			}
+		}
+	case "answer":
+		return diplomacy.Answer(g, god.ID, wish.Offer, wish.Accept)
+	case "declare":
+		for stance := range world.StanceCount {
+			if stance.String() == wish.Stance {
+				return diplomacy.Declare(g, god.ID, wish.God, stance)
+			}
+		}
+	case "release":
+		c := g.Bond(god.ID, wish.God)
+		if c == nil {
+			return diplomacy.NoContract
+		}
+		return diplomacy.Release(g, god.ID, c.Vassal, wish.Rebel)
 	}
 	return divine.Unknown
 }
 
+// enter brings a player's new god into the world, or gives one whose people are
+// all gone another beginning.
+func (l *World) enter(p *player, wish Wish) error {
+	people, err := race.Parse(wish.Race)
+	if err != nil {
+		return err
+	}
+	if p.god != nil {
+		if len(l.globe.Realm(p.god.ID)) > 0 {
+			return hasGod
+		}
+		err = l.globe.Again(p.god, people)
+	} else {
+		p.god, err = l.globe.Enter(wish.Avatar, people)
+	}
+	if err != nil {
+		return err
+	}
+	p.god.Key, p.region, l.unsaved = p.key, p.god.Seat, true
+	return nil
+}
+
 // create begins a new world. An older one is kept beside it under the name .old.
-func (l *World) create(wish Wish) error {
-	id, err := race.Parse(wish.Race)
+func (l *World) create(p *player, wish Wish) error {
+	people, err := race.Parse(wish.Race)
 	if err != nil {
 		return err
 	}
-	state, err := world.New(wish.Seed, id, wish.Avatar)
+	if wish.Others < 0 || wish.Others > world.MaxStewards {
+		return divine.Unknown
+	}
+	globe, err := world.NewGlobe(wish.Seed, world.Cols, world.Rows)
 	if err != nil {
 		return err
 	}
-	if l.state != nil {
+	god, err := globe.Enter(wish.Avatar, people)
+	if err != nil {
+		return err
+	}
+	god.Key = p.key
+	for range wish.Others {
+		if _, err := globe.Host(); err != nil {
+			return err
+		}
+	}
+	if l.globe != nil {
 		if err := l.save(); err != nil {
 			return fmt.Errorf("keep the old world: %w", err)
 		}
@@ -324,7 +552,7 @@ func (l *World) create(wish Wish) error {
 			return fmt.Errorf("keep the old world: %w", err)
 		}
 	}
-	l.state, l.events, l.owed, l.pace, l.unsaved = state, nil, 0, 1, true
+	l.globe, l.news, l.owed, l.pace, l.unsaved = globe, map[int][]world.Event{}, 0, 1, true
 	if err := l.save(); err != nil {
 		log.Print("save: ", err) // the new world is running; saving is tried again later
 	}

@@ -3,18 +3,27 @@ package live
 import (
 	"bufio"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"log"
 	"net"
 	"sync"
 	"time"
+
+	"github.com/Bondebut/GodSimu/internal/simulation"
+	"github.com/Bondebut/GodSimu/internal/world"
 )
 
 const (
 	longestWish  = 16 << 10
 	writeTimeout = 10 * time.Second
 	joinTimeout  = 5 * time.Second
+	// mostConnections is how many can be open at once.
+	mostConnections = 16
+	// wrongCode is how long someone with a wrong code waits for the answer, which
+	// makes guessing hopeless.
+	wrongCode = time.Second
 )
 
 // player is one connection. Messages in both directions are one JSON object per
@@ -24,6 +33,14 @@ type player struct {
 	out  chan []byte
 	once sync.Once
 	gone chan struct{}
+	host bool // on this computer
+
+	// The rest belongs to the goroutine in World.Run.
+	key    string     // hashed
+	god    *world.God // nil in the lobby
+	region int        // on screen
+	lens   *simulation.Lens
+	shown  time.Time
 }
 
 // Serve lets players in until the listener closes.
@@ -36,10 +53,29 @@ func (l *World) Serve(ctx context.Context, in net.Listener) error {
 		if err != nil {
 			return err
 		}
-		p := &player{conn: conn, out: make(chan []byte, 32), gone: make(chan struct{})}
+		select {
+		case l.seats <- struct{}{}:
+		default:
+			conn.Close() // full
+			continue
+		}
+		p := &player{conn: conn, out: make(chan []byte, 32), gone: make(chan struct{}), host: local(conn)}
 		go p.write()
-		go l.listen(ctx, p)
+		go func() {
+			defer func() { <-l.seats }()
+			l.listen(ctx, p)
+		}()
 	}
+}
+
+func local(conn net.Conn) bool {
+	addr, ok := conn.RemoteAddr().(*net.TCPAddr)
+	return ok && addr.IP.IsLoopback()
+}
+
+// welcome checks the code of a player from another computer.
+func (l *World) welcome(p *player, code string) bool {
+	return p.host || l.code != "" && subtle.ConstantTimeCompare([]byte(code), []byte(l.code)) == 1
 }
 
 // listen passes on what one player says. The first line has to be a proper
@@ -65,6 +101,13 @@ func (l *World) listen(ctx context.Context, p *player) {
 			break
 		}
 		if !joined {
+			if !l.welcome(p, wish.Code) {
+				time.Sleep(wrongCode)
+				p.send(Reply{Type: "refused", Do: "join", Why: "bad_code"})
+				p.finish()
+				<-p.gone
+				return
+			}
 			joined = true
 			p.conn.SetReadDeadline(time.Time{})
 		}
