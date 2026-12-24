@@ -2,36 +2,36 @@ package divine
 
 import "github.com/Bondebut/GodSimu/internal/world"
 
-// Care acts as an attentive god would, for worlds that run without a player: it
+// Care has a region's ruler act as an attentive god would, where no player does: it
 // answers prayers with the first power that can, learns new ones and otherwise
 // keeps still.
-func Care(w *world.State) {
-	g := &w.God
-	if w.Settlement.Tier == world.Abandoned {
+func Care(globe *world.Globe, w *world.State) {
+	g := w.God
+	if !w.Settled() || w.Ruler == 0 {
 		return
 	}
 	for _, p := range [...]world.Power{world.Rain, world.Shield, world.Restore} {
-		if !Knows(g, p) && Unlock(w, p) == nil {
+		if !Knows(g, p) && Unlock(globe, g, p) == nil {
 			break
 		}
 	}
-	for _, prayer := range g.Prayers {
-		if help(w, prayer.Plea) {
+	for _, prayer := range w.Grace.Prayers {
+		if help(globe, w, prayer.Plea) {
 			return // the prayers have changed
 		}
 	}
 	for i := range w.Settlement.Buildings {
 		if w.Settlement.Buildings[i].Condition < world.One/2 {
-			grant(w, world.Restore, 0)
+			grant(globe, w, world.Restore, 0)
 			return
 		}
 	}
 }
 
-func help(w *world.State, plea world.Plea) bool {
+func help(globe *world.Globe, w *world.State, plea world.Plea) bool {
 	for p := range world.PowerCount {
 		for _, answers := range Gifts[p].Answers {
-			if answers == plea && grant(w, p, target(w, p)) {
+			if answers == plea && grant(globe, w, p, target(w, p)) {
 				return true
 			}
 		}
@@ -40,18 +40,18 @@ func help(w *world.State, plea world.Plea) bool {
 }
 
 // grant offers up the faith a power needs, then casts it.
-func grant(w *world.State, p world.Power, tile int) bool {
-	g := &w.God
+func grant(globe *world.Globe, w *world.State, p world.Power, tile int) bool {
+	g := w.God
 	if !Knows(g, p) || g.Exhaustion+Gifts[p].Tires >= world.One {
 		return false
 	}
-	if short := Price(w, p) - g.Power; short > 0 {
+	if short := Price(g, w, p) - g.Power; short > 0 {
 		faith := short*FaithPerPower/world.One + 1
-		if faith > g.Faith/world.One || Price(w, p) > g.MaxPower() || Offer(w, faith) != nil {
+		if faith > g.Faith/world.One || Price(g, w, p) > g.MaxPower() || Offer(g, faith) != nil {
 			return false
 		}
 	}
-	return Cast(w, p, tile) == nil
+	return Cast(globe, g, w, p, tile) == nil
 }
 
 // target is the ground that has the most to gain.

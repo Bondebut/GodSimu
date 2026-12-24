@@ -1,0 +1,216 @@
+package world
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/Bondebut/GodSimu/internal/race"
+)
+
+// Globe is the whole shared world: a grid of regions, the gods, and everything
+// that passes between them. Regions run side by side; what concerns more than one
+// of them happens here, once a day, while they all stand still.
+type Globe struct {
+	Rules     int        `json:"rules_version"`
+	Seed      uint64     `json:"seed"`
+	Tick      int64      `json:"tick"`
+	Cols      int        `json:"cols"`
+	Rows      int        `json:"rows"`
+	Regions   []*State   `json:"regions"`
+	Gods      []*God     `json:"gods"`
+	Ties      []Tie      `json:"ties,omitempty"`
+	Offers    []Offer    `json:"offers,omitempty"`
+	Contracts []Contract `json:"contracts,omitempty"`
+	Caravans  []Caravan  `json:"caravans,omitempty"`
+	NextOffer int64      `json:"next_offer"`
+	NextEvent int64      `json:"next_event"`
+
+	// Events is news of the whole world, an outbox like State.Events.
+	Events []Event `json:"-"`
+}
+
+// nobody rules where there is no god. It is never changed.
+var nobody God
+
+func (g *Globe) Day() int64 { return g.Tick / TicksPerDay }
+
+// God finds a god by ID, or returns nil.
+func (g *Globe) God(id int) *God {
+	if id <= 0 || id > len(g.Gods) {
+		return nil
+	}
+	return g.Gods[id-1]
+}
+
+// wire lets every region see the gods.
+func (g *Globe) wire() {
+	for _, w := range g.Regions {
+		w.Gods = g.Gods
+		w.God = w.Patron(w.Ruler)
+	}
+}
+
+// Crown makes a god the ruler of a region, or nobody with zero.
+func (g *Globe) Crown(w *State, god int) {
+	w.Ruler, w.God = god, w.Patron(god)
+	w.Grace.Slipping = 0
+}
+
+// Realm lists the settled regions a god rules, by rising index.
+func (g *Globe) Realm(god int) []*State {
+	var out []*State
+	for _, w := range g.Regions {
+		if w.Ruler == god && w.Settled() {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// Free reports whether a region has room for a new settlement: a good site, and
+// nobody living there now.
+func (g *Globe) Free(w *State) bool {
+	ruin := w.Settlement.Name != ""
+	return w.Habitable && !w.Settled() && !(ruin && w.Day()-w.Settlement.Fell < RuinYears*DaysPerYear)
+}
+
+// RuinYears is how long a dead town's land lies empty before anyone settles there
+// again.
+const RuinYears = 10
+
+// Neighbours lists the regions that share a border with one, by rising index.
+func (g *Globe) Neighbours(i int) []int {
+	x, y := i%g.Cols, i/g.Cols
+	var out []int
+	for _, d := range [...][2]int{{0, -1}, {-1, 0}, {1, 0}, {0, 1}} {
+		if nx, ny := x+d[0], y+d[1]; nx >= 0 && ny >= 0 && nx < g.Cols && ny < g.Rows {
+			out = append(out, ny*g.Cols+nx)
+		}
+	}
+	return out
+}
+
+// Apart is the distance between two towns, in milli-tiles.
+func (g *Globe) Apart(a, b *State) int64 {
+	return Distance(
+		a.Index%g.Cols*MapSize+a.Settlement.X, a.Index/g.Cols*MapSize+a.Settlement.Y,
+		b.Index%g.Cols*MapSize+b.Settlement.X, b.Index/g.Cols*MapSize+b.Settlement.Y)
+}
+
+// Tell records news about gods. It is for everyone to hear.
+func (g *Globe) Tell(kind string, payload map[string]int64, gods ...int) {
+	g.NextEvent++
+	g.Events = append(g.Events, Event{ID: g.NextEvent, Tick: g.Tick, Type: kind, Payload: payload, Region: -1, Gods: gods})
+}
+
+// DrainEvents returns the pending events of every region and of the world in the
+// order they happened, and empties the outboxes.
+func (g *Globe) DrainEvents() []Event {
+	var out []Event
+	for _, w := range g.Regions {
+		out = append(out, w.DrainEvents()...)
+	}
+	out = append(out, g.Events...)
+	g.Events = nil
+	slices.SortStableFunc(out, func(a, b Event) int { return int(a.Tick - b.Tick) })
+	return out
+}
+
+// Save replaces the file in one step, so a crash leaves the old save intact.
+func (g *Globe) Save(path string) error {
+	data, err := json.Marshal(g)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".eon-save-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+func Load(path string) (*Globe, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	g := &Globe{}
+	if err := json.Unmarshal(data, g); err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	if g.Rules != RulesVersion {
+		return nil, fmt.Errorf("%s was saved under rules version %d, this build uses %d", path, g.Rules, RulesVersion)
+	}
+	if err := g.check(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	g.wire()
+	return g, nil
+}
+
+// check looks for damage that would make the rules reach outside the world.
+func (g *Globe) check() error {
+	if g.Cols <= 0 || g.Rows <= 0 || len(g.Regions) != g.Cols*g.Rows {
+		return errors.New("the regions do not fill the map")
+	}
+	for i, god := range g.Gods {
+		if god == nil || god.ID != i+1 || god.Seat < 0 || god.Seat >= len(g.Regions) {
+			return fmt.Errorf("god %d is out of place", i+1)
+		}
+		if err := god.Avatar.Complete(); err != nil {
+			return err
+		}
+	}
+	known := func(ids ...int) bool {
+		return !slices.ContainsFunc(ids, func(id int) bool { return g.God(id) == nil })
+	}
+	for i, w := range g.Regions {
+		switch {
+		case w == nil || w.Index != i || w.Tick != g.Tick:
+			return fmt.Errorf("region %d is out of step", i)
+		case w.Width != MapSize || w.Height != MapSize || len(w.Tiles) != MapSize*MapSize:
+			return fmt.Errorf("region %d: map size does not match its tiles", i)
+		case w.Settlement.Race < 0 || w.Settlement.Race >= race.Count:
+			return fmt.Errorf("region %d: unknown race %d", i, w.Settlement.Race)
+		case w.Ruler != 0 && !known(w.Ruler):
+			return fmt.Errorf("region %d is ruled by god %d, who does not exist", i, w.Ruler)
+		}
+	}
+	for _, t := range g.Ties {
+		if !known(t.A, t.B) {
+			return errors.New("a tie to a god who does not exist")
+		}
+	}
+	for _, o := range g.Offers {
+		if !known(o.From, o.To) {
+			return errors.New("an offer from a god who does not exist")
+		}
+	}
+	for _, c := range g.Contracts {
+		if !known(c.Suzerain, c.Vassal) {
+			return errors.New("a contract with a god who does not exist")
+		}
+	}
+	for _, c := range g.Caravans {
+		if c.From < 0 || c.To < 0 || c.From >= len(g.Regions) || c.To >= len(g.Regions) || c.Good < 0 || c.Good >= GoodCount {
+			return errors.New("a caravan to nowhere")
+		}
+	}
+	return nil
+}

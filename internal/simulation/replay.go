@@ -12,11 +12,17 @@ import (
 
 // ViewerVersion changes whenever the viewer has to change to read a Scene or a
 // Frame.
-const ViewerVersion = 3
+const ViewerVersion = 4
 
-// Scene is what stays the same for as long as a world is watched.
+// Scene is what stays the same for as long as one region is watched.
 type Scene struct {
-	Version  int                        `json:"version"`
+	Version int `json:"version"`
+	Region  int `json:"region"`
+	Cols    int `json:"cols"`
+	Rows    int `json:"rows"`
+	You     int `json:"you"` // god
+	// Land is the biome of every fourth tile of the whole world, row by row.
+	Land     []int                      `json:"land"`
 	Seed     uint64                     `json:"seed"`
 	Name     string                     `json:"name"`
 	Race     string                     `json:"race"`
@@ -27,7 +33,7 @@ type Scene struct {
 	Reach    int64                      `json:"reach"` // milli-tiles
 	DaysYear int64                      `json:"days_per_year"`
 	Biomes   []int                      `json:"biomes"`
-	Avatar   world.Avatar               `json:"avatar"`
+	Avatar   world.Avatar               `json:"avatar"` // yours
 	Paths    [race.PathCount]string     `json:"paths"`
 	Gifts    [world.PowerCount]GiftView `json:"gifts"`
 }
@@ -49,13 +55,24 @@ type Replay struct {
 	Frames []Frame `json:"frames"`
 }
 
-// NewScene describes the world as it stands.
-func NewScene(w *world.State) Scene {
+// LandScale is how many tiles one square of Scene.Land stands for along each side.
+const LandScale = 4
+
+// NewScene describes a region as a god sees it.
+func NewScene(g *world.Globe, god *world.God, region int) Scene {
+	w := g.Regions[region]
 	s := &w.Settlement
 	scene := Scene{
-		Version: ViewerVersion, Seed: w.Seed, Race: s.Traits().Key, Name: s.Name,
+		Version: ViewerVersion, Region: region, Cols: g.Cols, Rows: g.Rows, You: god.ID,
+		Seed: g.Seed, Race: s.Traits().Key, Name: s.Name,
 		Width: w.Width, Height: w.Height, CentreX: s.X, CentreY: s.Y, Reach: world.Reach,
-		DaysYear: world.DaysPerYear, Avatar: w.God.Avatar,
+		DaysYear: world.DaysPerYear, Avatar: god.Avatar,
+	}
+	for y := 0; y < g.Rows*world.MapSize; y += LandScale {
+		for x := 0; x < g.Cols*world.MapSize; x += LandScale {
+			part := g.Regions[y/world.MapSize*g.Cols+x/world.MapSize]
+			scene.Land = append(scene.Land, int(part.At(x%world.MapSize, y%world.MapSize).Biome))
+		}
 	}
 	for i := range w.Tiles {
 		scene.Biomes = append(scene.Biomes, int(w.Tiles[i].Biome))
@@ -99,6 +116,9 @@ type Frame struct {
 	Leanings [race.PathCount]int64 `json:"leanings"`
 	// Tiles is a flat list of index, look, index, look...
 	Tiles []int64 `json:"tiles"`
+	// Settled is whether anyone lives in the region on screen.
+	Settled bool      `json:"settled"`
+	Globe   GlobeView `json:"globe"`
 }
 
 // GodView is the state of the god, in whole units. Lists of powers follow
@@ -119,6 +139,7 @@ type GodView struct {
 	Prayers     map[string]int64        `json:"prayers,omitempty"` // days left by plea
 	Counsel     string                  `json:"counsel,omitempty"`
 	CounselDays int64                   `json:"counsel_days,omitempty"`
+	CounselBy   int                     `json:"counsel_by,omitempty"`
 }
 
 // FaithView is what the settlement believes.
@@ -131,28 +152,29 @@ type FaithView struct {
 	Sites     []int                   `json:"sites,omitempty"` // tiles
 }
 
-func viewGod(w *world.State) GodView {
-	g, day := &w.God, w.Day()
+func viewGod(g *world.God, w *world.State) GodView {
+	grace, day := &w.Grace, w.Day()
+	flock := grace.Flock(g.ID)
 	out := GodView{
 		Power: g.Power / world.One, PowerMax: g.MaxPower() / world.One, Faith: g.Faith / world.One,
-		FaithDay: g.FaithDay / world.One, Influence: g.Influence, Knowledge: g.Knowledge / world.One,
-		Authority: g.Authority, Reputation: g.Reputation, Exhaustion: g.Exhaustion,
+		FaithDay: g.FaithDay / world.One, Influence: flock.Influence, Knowledge: g.Knowledge / world.One,
+		Authority: grace.Voice(g.ID, w.Ruler), Reputation: g.Reputation, Exhaustion: g.Exhaustion,
 		Lasting: map[string]int64{}, Prayers: map[string]int64{},
 	}
 	for p := range world.PowerCount {
 		out.Known[p] = divine.Knows(g, p)
-		out.Prices[p] = (divine.Price(w, p) + world.One - 1) / world.One
+		out.Prices[p] = (divine.Price(g, w, p) + world.One - 1) / world.One
 	}
-	for p, until := range map[world.Power]int64{world.Rain: g.RainUntil, world.Shield: g.ShieldUntil, world.Hearth: g.HearthUntil} {
+	for p, until := range map[world.Power]int64{world.Rain: grace.RainUntil, world.Shield: grace.ShieldUntil, world.Hearth: grace.HearthUntil} {
 		if until > day {
 			out.Lasting[p.String()] = until - day
 		}
 	}
-	for _, p := range g.Prayers {
+	for _, p := range grace.Prayers {
 		out.Prayers[p.Plea.String()] = p.Until - day
 	}
-	if g.CounselUntil > day {
-		out.Counsel, out.CounselDays = g.Counsel.String(), g.CounselUntil-day
+	if grace.CounselUntil > day {
+		out.Counsel, out.CounselDays, out.CounselBy = grace.Counsel.String(), grace.CounselUntil-day, grace.CounselBy
 	}
 	return out
 }
@@ -215,16 +237,18 @@ func NewLens(w *world.State) *Lens {
 	return l
 }
 
+// Recorder films one region as one god sees it.
 type Recorder struct {
 	replay Replay
 	lens   *Lens
+	god    *world.God
 }
 
 // NewRecorder starts a recording at the world as it stands. Pending events are
 // left for the caller to drain into the next frame.
-func NewRecorder(w *world.State) *Recorder {
-	r := &Recorder{lens: NewLens(w), replay: Replay{Scene: NewScene(w)}}
-	r.Frame(w, nil)
+func NewRecorder(g *world.Globe, god *world.God) *Recorder {
+	r := &Recorder{god: god, lens: NewLens(g.Regions[god.Seat]), replay: Replay{Scene: NewScene(g, god, god.Seat)}}
+	r.Frame(g, nil)
 	return r
 }
 
@@ -246,12 +270,14 @@ func look(t *world.Tile) int64 {
 	return v
 }
 
-func (r *Recorder) Frame(w *world.State, events []world.Event) {
-	r.replay.Frames = append(r.replay.Frames, r.lens.Frame(w, events))
+func (r *Recorder) Frame(g *world.Globe, events []world.Event) {
+	r.replay.Frames = append(r.replay.Frames, r.lens.Frame(g, r.god, r.replay.Region, events))
 }
 
-// Frame shows the world as it stands, and what has happened since the last one.
-func (l *Lens) Frame(w *world.State, events []world.Event) Frame {
+// Frame shows a region as it stands to a god, and what has happened since the last
+// one.
+func (l *Lens) Frame(g *world.Globe, god *world.God, region int, events []world.Event) Frame {
+	w := g.Regions[region]
 	s := &w.Settlement
 	f := Frame{
 		Day: w.Day(), Population: s.People.Total(), Houses: s.Houses,
@@ -261,8 +287,8 @@ func (l *Lens) Frame(w *world.State, events []world.Event) Frame {
 		Policy: s.Council.Policy.String(), Conserve: s.Council.Conserve,
 		Families: int64(len(s.People.Households)), Treasury: s.Market.Treasury / world.One,
 		Traded: s.Market.Traded / world.One, Prices: s.Market.Price, Leading: leading(s),
-		God: viewGod(w), Faith: viewFaith(s), Path: s.Evolution.Path, Leanings: evolution.Scores(s),
-		Tiles: []int64{},
+		God: viewGod(god, w), Faith: viewFaith(s), Path: s.Evolution.Path, Leanings: evolution.Scores(s),
+		Tiles: []int64{}, Settled: w.Settled(), Globe: ViewGlobe(g, god),
 	}
 	if s.Project.Kind != world.NoBuilding {
 		f.Building = s.Project.Kind.String()

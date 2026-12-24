@@ -1,78 +1,180 @@
-// Package simulation runs the world's systems in order, one tick at a time.
+// Package simulation runs the world: each region's systems in order, tick by tick, and
+// once a day whatever passes between regions.
 package simulation
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"runtime"
+	"sync"
+	"sync/atomic"
 
 	"github.com/Bondebut/GodSimu/internal/climate"
 	"github.com/Bondebut/GodSimu/internal/council"
+	"github.com/Bondebut/GodSimu/internal/diplomacy"
 	"github.com/Bondebut/GodSimu/internal/divine"
 	"github.com/Bondebut/GodSimu/internal/economy"
 	"github.com/Bondebut/GodSimu/internal/ecosystem"
 	"github.com/Bondebut/GodSimu/internal/evolution"
+	"github.com/Bondebut/GodSimu/internal/fate"
 	"github.com/Bondebut/GodSimu/internal/population"
 	"github.com/Bondebut/GodSimu/internal/race"
 	"github.com/Bondebut/GodSimu/internal/religion"
 	"github.com/Bondebut/GodSimu/internal/settlement"
+	"github.com/Bondebut/GodSimu/internal/territory"
+	"github.com/Bondebut/GodSimu/internal/trade"
 	"github.com/Bondebut/GodSimu/internal/world"
 )
 
-// System is one part of the world. It may only depend on the state it is given:
-// no clocks, no global random numbers, no map iteration order.
+// System is one part of life in a region. It may only depend on the region it is
+// given and on the gods, whom it must not change: no clocks, no global random
+// numbers, no map iteration order, no other region. That is what lets regions run
+// side by side and still give the same world every time.
 type System interface {
 	Name() string
 	Interval() int64 // in ticks
 	Execute(ctx context.Context, w *world.State) error
 }
 
-type Engine struct{ systems []System }
+type Engine struct {
+	systems []System
+	// shared is what happens between regions, once a day while they stand still.
+	shared []func(*world.Globe)
+}
 
 // New returns the engine with every system registered. The order is part of the
 // rules: weather first, then nature, then what people make of it and believe about
-// it, and last what the council decides from the outcome.
+// it, and last what the council decides from the outcome. Between regions the gods
+// come first, then who rules, what is traded, what befalls, and what the gods make
+// of each other.
 func New() *Engine {
-	return &Engine{systems: []System{
-		climate.System{},
-		ecosystem.System{},
-		settlement.System{},
-		population.System{},
-		economy.System{},
-		religion.System{},
-		divine.System{},
-		evolution.System{},
-		council.System{},
-	}}
+	return &Engine{
+		systems: []System{
+			climate.System{},
+			ecosystem.System{},
+			settlement.System{},
+			population.System{},
+			economy.System{},
+			religion.System{},
+			divine.System{},
+			evolution.System{},
+			council.System{},
+		},
+		shared: []func(*world.Globe){divine.Reign, territory.Run, trade.Run, fate.Run, diplomacy.Run},
+	}
 }
 
-// Step runs one tick. If it returns an error the state is half-updated and must
-// be thrown away; continue from the last save instead.
-func (e *Engine) Step(ctx context.Context, w *world.State) error {
-	if err := ctx.Err(); err != nil {
-		return err
+// Run advances the world. If it returns an error other than a cancelled context
+// the state is half-updated and must be thrown away; continue from the last save
+// instead.
+func (e *Engine) Run(ctx context.Context, g *world.Globe, ticks int64) error {
+	for ticks > 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		// Regions are on their own until the first tick of the next day is over.
+		alone := min((world.TicksPerDay-g.Tick%world.TicksPerDay)%world.TicksPerDay+1, ticks)
+		if err := e.runRegions(g, alone); err != nil {
+			return err
+		}
+		if (g.Tick+alone-1)%world.TicksPerDay == 0 {
+			// The day's first tick is still going on.
+			setTick(g, g.Tick+alone-1)
+			for _, run := range e.shared {
+				run(g)
+			}
+			if g.Tick%world.TicksPerDay == 0 && g.Day()%world.DaysPerMonth == 0 {
+				if err := validateGods(g); err != nil {
+					return fmt.Errorf("tick %d: %w", g.Tick, err)
+				}
+			}
+			setTick(g, g.Tick+1)
+		} else {
+			setTick(g, g.Tick+alone)
+		}
+		ticks -= alone
 	}
+	return nil
+}
+
+func setTick(g *world.Globe, tick int64) {
+	g.Tick = tick
+	for _, w := range g.Regions {
+		w.Tick = tick
+	}
+}
+
+// runRegions gives every region to a worker. Each owns its region alone until all
+// of them are done.
+func (e *Engine) runRegions(g *world.Globe, ticks int64) error {
+	errs := make([]error, len(g.Regions))
+	run := func(i int) {
+		w := g.Regions[i]
+		for range ticks {
+			if errs[i] = e.step(w); errs[i] != nil {
+				return
+			}
+		}
+	}
+	workers := min(runtime.GOMAXPROCS(0), len(g.Regions))
+	if workers == 1 {
+		for i := range g.Regions {
+			run(i)
+		}
+		return errors.Join(errs...)
+	}
+	var next atomic.Int64
+	var wait sync.WaitGroup
+	for range workers {
+		wait.Go(func() {
+			for i := next.Add(1) - 1; i < int64(len(g.Regions)); i = next.Add(1) - 1 {
+				run(int(i))
+			}
+		})
+	}
+	wait.Wait()
+	return errors.Join(errs...)
+}
+
+// step runs one tick of one region. It is not interrupted, so that all regions
+// always reach the same tick.
+func (e *Engine) step(w *world.State) error {
 	for _, s := range e.systems {
 		if w.Tick%s.Interval() != 0 {
 			continue
 		}
-		if err := s.Execute(ctx, w); err != nil {
-			return fmt.Errorf("tick %d: %s: %w", w.Tick, s.Name(), err)
+		if err := s.Execute(context.Background(), w); err != nil {
+			return fmt.Errorf("region %d, tick %d: %s: %w", w.Index, w.Tick, s.Name(), err)
 		}
 	}
 	// Reading the whole map every tick would double the cost of a tick.
 	if w.Tick%world.TicksPerDay == world.TicksPerDay-1 {
 		if err := Validate(w); err != nil {
-			return fmt.Errorf("tick %d: %w", w.Tick, err)
+			return fmt.Errorf("region %d, tick %d: %w", w.Index, w.Tick, err)
 		}
 	}
 	w.Tick++
 	return nil
 }
 
-func (e *Engine) Run(ctx context.Context, w *world.State, ticks int64) error {
-	for range ticks {
-		if err := e.Step(ctx, w); err != nil {
-			return err
+// validateGods checks what lies between the regions.
+func validateGods(g *world.Globe) error {
+	for _, god := range g.Gods {
+		if god.Power < 0 || god.Faith < 0 || god.Exhaustion < 0 {
+			return fmt.Errorf("god %d is in debt: power %d, faith %d, exhaustion %d", god.ID, god.Power, god.Faith, god.Exhaustion)
+		}
+	}
+	served := map[int]bool{}
+	for _, c := range g.Contracts {
+		if served[c.Vassal] || g.Lord(c.Suzerain) != nil || c.Suzerain == c.Vassal {
+			return fmt.Errorf("god %d serves twice or is served by a vassal: %+v", c.Vassal, c)
+		}
+		served[c.Vassal] = true
+	}
+	for _, c := range g.Caravans {
+		if c.Amount <= 0 {
+			return fmt.Errorf("an empty caravan: %+v", c)
 		}
 	}
 	return nil
@@ -89,12 +191,9 @@ func Validate(w *world.State) error {
 	// Going through every family is slow, and a fault there does not heal, so
 	// once a month is enough to catch it.
 	if w.Day()%world.DaysPerMonth == 0 {
-		if err := validatePeople(s); err != nil {
+		if err := validatePeople(w); err != nil {
 			return err
 		}
-	}
-	if g := &w.God; g.Power < 0 || g.Faith < 0 || g.Exhaustion < 0 {
-		return fmt.Errorf("the god is in debt: power %d, faith %d, exhaustion %d", g.Power, g.Faith, g.Exhaustion)
 	}
 	sites := len(s.Buildings)
 	for _, b := range s.Buildings {
@@ -136,7 +235,8 @@ func Validate(w *world.State) error {
 
 // validatePeople checks that the two levels of detail agree, that families hang
 // together and that no coin has appeared or vanished.
-func validatePeople(s *world.Settlement) error {
+func validatePeople(w *world.State) error {
+	s := &w.Settlement
 	p := &s.People
 	var cohorts [race.MaxAge][2]int64
 	members := map[int64]bool{}
@@ -144,6 +244,9 @@ func validatePeople(s *world.Settlement) error {
 		n := &p.Persons[i]
 		if n.Devotion < 0 || n.Devotion > world.One || n.Creed != world.OldWays && s.Religion.Since[n.Creed] == 0 {
 			return fmt.Errorf("person %d follows a faith that is not there: %+v", n.ID, *n)
+		}
+		if n.Patron < 0 || n.Patron > len(w.Gods) || (n.Patron == 0) != (n.Creed == world.OldWays) {
+			return fmt.Errorf("person %d follows a god who is not there: %+v", n.ID, *n)
 		}
 		cohorts[n.Age][n.Sex]++
 		members[n.Home] = true

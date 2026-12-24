@@ -61,6 +61,8 @@ func (h *Hands) Total() int64 {
 const (
 	// MaxSkill is the years after which a worker stops improving.
 	MaxSkill = 10
+	// VeinGain is the extra work miners get done on a rich vein, per thousand.
+	VeinGain = 300
 	// SkillGain is the extra work done for each year of skill, per thousand.
 	SkillGain = 20
 )
@@ -71,6 +73,9 @@ func (s *Settlement) Talent(j Job) int64 {
 	r, way := s.Traits(), s.Way()
 	if way == nil {
 		way = &race.Path{}
+	}
+	if j == Miner && s.Vein {
+		return (r.Mine + way.Mine) * (One + VeinGain) / One
 	}
 	switch j {
 	case Farmer:

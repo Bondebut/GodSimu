@@ -1,14 +1,18 @@
 extends Node
-## Talks to the world server on this computer, one JSON object per line.
+## Talks to the world server, on this computer or another, one JSON object per
+## line.
 
 signal received(message: Dictionary)
 signal joined
 signal lost
 
-const VERSION := 3
+const VERSION := 4
 const RETRY := 2.0 # seconds
 
+var host := "127.0.0.1"
 var port := 7777
+var code := "" # the server asks for it from other computers
+var player := "" # tells apart several players on this computer
 var peer := StreamPeerTCP.new()
 var pending := PackedByteArray()
 var greeted := false
@@ -23,7 +27,7 @@ func _process(delta: float) -> void:
 				greeted = true
 				pending.clear()
 				peer.set_no_delay(true)
-				say({"do": "join", "version": VERSION})
+				say({"do": "join", "version": VERSION, "key": _key(), "code": code})
 				joined.emit()
 			_read()
 		StreamPeerTCP.STATUS_CONNECTING:
@@ -36,12 +40,47 @@ func _process(delta: float) -> void:
 			if wait <= 0:
 				wait = RETRY
 				peer = StreamPeerTCP.new()
-				peer.connect_to_host("127.0.0.1", port)
+				peer.connect_to_host(host, port)
 
 
 func say(wish: Dictionary) -> void:
 	if greeted:
-		peer.put_data((JSON.stringify(wish) + "\n").to_utf8_buffer())
+		peer.put_data((JSON.stringify(_whole(wish)) + "\n").to_utf8_buffer())
+
+
+## Numbers that came from the server are floats here, and it wants its whole
+## numbers back without a decimal point.
+static func _whole(value: Variant) -> Variant:
+	if value is float and value == floorf(value):
+		return int(value)
+	if value is Dictionary:
+		var out := {}
+		for key in value:
+			out[key] = _whole(value[key])
+		return out
+	return value
+
+
+## Starts over with whatever server is set now.
+func reconnect() -> void:
+	close()
+	wait = 0
+	set_process(true)
+
+
+## The secret that proves to the server which god is ours. Whoever has the file
+## can play as us.
+func _key() -> String:
+	var path := "user://%s.key" % (player.validate_filename() if player != "" else "player")
+	var key := FileAccess.get_file_as_string(path).strip_edges() if FileAccess.file_exists(path) else ""
+	if key.length() < 32:
+		key = Crypto.new().generate_random_bytes(24).hex_encode()
+		var file := FileAccess.open(path, FileAccess.WRITE)
+		if file == null:
+			push_error("cannot keep the player key in %s" % path)
+		else:
+			file.store_string(key)
+	return key
 
 
 func close() -> void:

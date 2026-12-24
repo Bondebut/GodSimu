@@ -1,0 +1,122 @@
+extends PanelContainer
+## The map of the continent, with what is known about the region picked on it.
+
+signal wished(wish: Dictionary)
+signal closed
+
+const Text := preload("res://text.gd")
+const Ui := preload("res://ui.gd")
+const WorldMap := preload("res://world_map.gd")
+
+var scene := {}
+var live := false
+var globe := {}
+
+var map := WorldMap.new()
+var title := Ui.label("", 21)
+var facts := Ui.label("", 15, true)
+var sways := Ui.column(4)
+var meters: Array[Ui.Meter] = []
+var trade := Ui.label("", 14, true)
+var look := Ui.button("ไปดูที่นี่", func(): wished.emit({"do": "look", "region": map.chosen}); closed.emit())
+
+
+func _ready() -> void:
+	size_flags_horizontal = Control.SIZE_FILL
+	size_flags_vertical = Control.SIZE_FILL
+	# Nothing may shine through the map.
+	var back: StyleBoxFlat = get_theme_stylebox("panel").duplicate()
+	back.bg_color.a = 1
+	add_theme_stylebox_override("panel", back)
+	var row := Ui.row(18)
+	map.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	map.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	map.picked.connect(func(_region: int): refresh())
+	row.add_child(map)
+	var side := Ui.column(10)
+	side.custom_minimum_size.x = 350
+	for part in [title, facts, sways, trade]:
+		side.add_child(part)
+	var gap := Control.new()
+	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	side.add_child(gap)
+	side.add_child(Ui.label("สีพื้น: ผู้ปกครอง · ลายเฉียง: ผู้ที่คนเชื่อฟังจริง\nเส้นประ: กองคาราวาน · จุดแดง: กำลังขาดอาหาร", 13))
+	var buttons := Ui.row(10)
+	buttons.add_child(look)
+	buttons.add_child(Ui.button("ปิดแผนที่", func(): closed.emit()))
+	side.add_child(buttons)
+	row.add_child(side)
+	add_child(row)
+
+
+func setup(new_scene: Dictionary, is_live: bool) -> void:
+	scene = new_scene
+	live = is_live
+	map.setup(scene)
+
+
+func show_globe(new_globe: Dictionary) -> void:
+	globe = new_globe
+	map.show_globe(globe)
+	if visible:
+		refresh()
+
+
+func refresh() -> void:
+	var r: Dictionary = globe.regions[map.chosen]
+	look.visible = live
+	look.disabled = map.chosen == int(scene.region)
+	title.text = Text.town(map.chosen, scene)
+	var lines: PackedStringArray = []
+	var settled: bool = r.population > 0
+	if settled:
+		lines.append("%s%s · %d คน" % [Text.TIERS[r.tier], Text.RACES[r.race], r.population])
+		lines.append("ปกครองโดย %s" % Text.god(r.ruler, scene))
+		if r.holder != r.ruler and r.holder > 0:
+			lines.append("แต่ผู้คนเชื่อฟัง %s มากกว่า" % Text.god(r.holder, scene))
+		if r.slipping > 0:
+			lines.append("กำลังหลุดมือ เดือนที่ %d จาก 24" % r.slipping)
+		lines.append("อาหารพออีก %d วัน%s" % [r.food_days, " (ขาดแคลน)" if r.hungry else ""])
+		if r.drought:
+			lines.append("กำลังแล้ง")
+		if r.prayers > 0:
+			lines.append("มีคำอธิษฐานรอคำตอบ %d เรื่อง" % r.prayers)
+		for omen in r.get("omens", []):
+			lines.append("คำทำนาย: %s ในอีก %d วัน" % [Text.OMENS[int(omen.kind)], omen.day])
+	elif r.free:
+		lines.append("ดินแดนว่าง ตั้งเมืองได้")
+	elif r.get("name", "") != "":
+		lines.append("เมืองร้าง ต้องรอให้ผืนดินฟื้นก่อน")
+	else:
+		lines.append("ไม่มีที่ราบใกล้น้ำพอจะตั้งเมือง")
+	facts.text = "\n".join(lines)
+	_show_sways(r.flocks if settled else [])
+	trade.visible = settled
+	if not r.market:
+		trade.text = "ยังไม่มีตลาด จึงค้าขายกับเมืองอื่นไม่ได้"
+		return
+	trade.text = "ค้าขายในรอบปี\nส่งออก: %s\nนำเข้า: %s\nเดือนล่าสุด รับ %d จ่าย %d เหรียญ" % [_goods(r.sent), _goods(r.got), r.earned, r.spent]
+
+
+func _goods(amounts: Array) -> String:
+	var out: PackedStringArray = []
+	for i in amounts.size():
+		if amounts[i] > 0:
+			out.append("%s %s" % [Text.GOODS[i], Text.number(amounts[i])])
+	return ", ".join(out) if not out.is_empty() else "-"
+
+
+## One bar of influence for each god, with how far each would be obeyed.
+func _show_sways(flocks: Array) -> void:
+	while meters.size() < flocks.size():
+		var meter := Ui.Meter.new("", Color.WHITE, 90)
+		meter.value.custom_minimum_size.x = 150
+		meters.append(meter)
+		sways.add_child(meter)
+	for i in meters.size():
+		meters[i].visible = i < flocks.size()
+		if i < flocks.size():
+			var f: Dictionary = flocks[i]
+			meters[i].caption.text = Text.god(f.god, scene)
+			meters[i].bar.modulate = Text.god_color(f.god)
+			meters[i].show_value(f.influence, 1000, "อิทธิพล %d%% คุม %d%%" % [f.influence / 10, f.control / 10])

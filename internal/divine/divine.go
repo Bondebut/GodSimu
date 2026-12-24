@@ -41,32 +41,58 @@ const (
 	// before they ask for the same thing again.
 	PrayerDays = 60
 	PrayerRest = 180
+
+	// Afar is the share of the faith given outside the god's seat that reaches
+	// it, per thousand. It keeps a large realm from growing ever faster.
+	Afar = 600
 )
 
-// System runs the god's own day.
+// System counts the faithful of one region and hears its prayers.
 type System struct{}
 
 func (System) Name() string    { return "divine" }
 func (System) Interval() int64 { return world.TicksPerDay }
 
 func (System) Execute(_ context.Context, w *world.State) error {
-	g, s := &w.God, &w.Settlement
-	g.Exhaustion = max(g.Exhaustion-Rested, 0)
+	g := &w.Grace
 	if w.Day()%WonderFades == 0 {
 		g.Wonder = max(g.Wonder-1, 0)
 	}
-	if w.DayOfYear()%world.DaysPerMonth == 0 {
-		g.Reputation -= g.Reputation / 40
-	}
-	g.FaithDay = faithGain(s)
-	g.Faith += g.FaithDay - g.Faith/FaithFades
 	standing(w)
-	if g.Power < OwnPowerMax {
-		g.Power = min(g.Power+OwnPower, OwnPowerMax)
-	}
-	g.Knowledge += learn(g, s.People.Priests()*PriestLearns)
 	hearPrayers(w)
 	return nil
+}
+
+// Reign runs the gods' own day, once every region has finished its part.
+func Reign(g *world.Globe) {
+	for _, god := range g.Gods {
+		god.Exhaustion = max(god.Exhaustion-Rested, 0)
+		if g.Day()%world.DaysPerMonth == 0 {
+			god.Reputation -= god.Reputation / 40
+		}
+		god.FaithDay, god.Influence = 0, 0
+		for _, w := range g.Regions {
+			grace := &w.Grace
+			if w.Ruler == god.ID {
+				god.Shame(-grace.Renown)
+				god.Unanswered += grace.Unanswered
+				grace.Renown, grace.Unanswered = 0, 0
+				god.Knowledge += learn(god, w.Settlement.People.Priests()*PriestLearns)
+			}
+			flock := grace.Flock(god.ID)
+			god.FaithDay += faithGain(w, god, flock.Devotion)
+			god.Influence = max(god.Influence, flock.Influence)
+		}
+		god.Faith += god.FaithDay - god.Faith/FaithFades
+		if god.Power < OwnPowerMax {
+			god.Power = min(god.Power+OwnPower, OwnPowerMax)
+		}
+	}
+	for _, w := range g.Regions {
+		if w.Ruler == 0 {
+			w.Grace.Renown, w.Grace.Unanswered = 0, 0
+		}
+	}
 }
 
 func learn(g *world.God, n int64) int64 {
@@ -77,15 +103,15 @@ func learn(g *world.God, n int64) int64 {
 }
 
 // faithGain is believers x devotion x activity for one day. Each believer counts
-// for as much as they believe.
-func faithGain(s *world.Settlement) int64 {
-	var devotion int64
-	for i := range s.People.Persons {
-		if n := &s.People.Persons[i]; n.Creed != world.OldWays {
-			devotion += n.Devotion
-		}
+// for as much as they believe. Priests and temple serve only the ruler.
+func faithGain(w *world.State, god *world.God, devotion int64) int64 {
+	if w.Ruler == god.ID {
+		devotion = devotion * Activity(&w.Settlement) / world.One
 	}
-	return devotion * Activity(s) / world.One
+	if w.Index != god.Seat {
+		devotion = devotion * Afar / world.One
+	}
+	return devotion
 }
 
 // Activity is how busy the religious life is, One being private prayer alone.
@@ -102,27 +128,45 @@ func Activity(s *world.Settlement) int64 {
 	return a
 }
 
-// standing works out the god's influence and authority from who believes.
+// standing works out how much each god means here, and the ruler's influence and
+// authority.
 func standing(w *world.State) {
-	g, s := &w.God, &w.Settlement
-	var devotion int64
-	believers := s.People.Believers()
+	g, s := &w.Grace, &w.Settlement
+	flocks := make([]world.Flock, len(w.Gods))
 	for i := range s.People.Persons {
-		devotion += s.People.Persons[i].Devotion
+		if n := &s.People.Persons[i]; n.Patron != 0 {
+			flocks[n.Patron-1].People++
+			flocks[n.Patron-1].Devotion += n.Devotion
+		}
 	}
-	share := believers * world.One / max(s.People.Total(), 1)
-	g.Influence = share * (500 + devotion/max(believers, 1)/2) / world.One
+	old := g.Flocks
+	g.Flocks = nil
+	for i, f := range flocks {
+		if f.People == 0 {
+			continue
+		}
+		f.God = i + 1
+		share := f.People * world.One / max(s.People.Total(), 1)
+		f.Influence = share * (500 + f.Devotion/f.People/2) / world.One
+		for _, before := range old {
+			if before.God == f.God {
+				f.Control = before.Control
+			}
+		}
+		g.Flocks = append(g.Flocks, f)
+	}
 	voice := 400 + 400*s.Ministry()/world.One
 	if s.Has(world.Temple) > 0 {
 		voice += 200
 	}
+	g.Influence = g.Flock(w.Ruler).Influence
 	g.Authority = g.Influence * voice / world.One
 }
 
 // hearPrayers raises a plea when people are in need, and lets the unanswered ones
 // turn into doubt.
 func hearPrayers(w *world.State) {
-	g, s := &w.God, &w.Settlement
+	g, s := &w.Grace, &w.Settlement
 	day := w.Day()
 	kept := g.Prayers[:0]
 	for _, p := range g.Prayers {
@@ -132,11 +176,12 @@ func hearPrayers(w *world.State) {
 		}
 		g.Unanswered++
 		g.Quiet[p.Plea] = day + PrayerRest
-		g.Reputation = max(g.Reputation-30, -world.One)
-		religion.Stir(s, -60)
+		g.Renown -= 30
+		religion.Stir(s, w.Ruler, -60)
 		w.Emit("PRAYER_UNANSWERED", map[string]int64{"plea": int64(p.Plea)})
 	}
 	g.Prayers = kept
+	// Whoever believes may pray, and any god may answer.
 	if s.People.Believers() == 0 {
 		return
 	}
@@ -155,7 +200,7 @@ func hearPrayers(w *world.State) {
 	}
 }
 
-func waiting(g *world.God, plea world.Plea) bool {
+func waiting(g *world.Grace, plea world.Plea) bool {
 	for _, p := range g.Prayers {
 		if p.Plea == plea {
 			return true

@@ -2,21 +2,14 @@
 // integers in thousandths ("milli") so that results are identical on every CPU.
 package world
 
-import (
-	"encoding/json"
-	"fmt"
-	"os"
-	"path/filepath"
-
-	"github.com/Bondebut/GodSimu/internal/race"
-)
+import "github.com/Bondebut/GodSimu/internal/race"
 
 // One is 1.0 in milli-units.
 const One = 1000
 
 // RulesVersion changes whenever the rules or their numbers change. A saved world
 // can only be continued under the rules that produced it.
-const RulesVersion = 3
+const RulesVersion = 4
 
 type Biome uint8
 
@@ -58,7 +51,7 @@ func (t *Tile) TreeCap() int64 {
 	return 0
 }
 
-// Climate is shared by the whole region.
+// Climate is one region's weather.
 type Climate struct {
 	Temperature    int64 `json:"temperature"` // milli-degrees Celsius
 	Rain           int64 `json:"rain"`        // One is a normal year
@@ -100,6 +93,8 @@ func (t Tier) String() string {
 
 type Settlement struct {
 	Name       string     `json:"name"`
+	Founded    int64      `json:"founded"`        // day
+	Fell       int64      `json:"fell,omitempty"` // day the last one left
 	X          int        `json:"x"`
 	Y          int        `json:"y"`
 	Tier       Tier       `json:"tier"`
@@ -119,7 +114,12 @@ type Settlement struct {
 	People     Population `json:"people"`
 	Religion   Religion   `json:"religion"`
 	Evolution  Evolution  `json:"evolution"`
+	Abroad     Abroad     `json:"abroad"`
+	Vein       bool       `json:"vein,omitempty"` // a rich seam has been found
 }
+
+// Age is how many years the settlement has stood.
+func (w *State) Age() int64 { return (w.Day() - w.Settlement.Founded) / DaysPerYear }
 
 // Event is something worth telling the player about.
 type Event struct {
@@ -128,10 +128,27 @@ type Event struct {
 	Type    string           `json:"event_type"`
 	Payload map[string]int64 `json:"payload,omitempty"`
 	Name    string           `json:"name,omitempty"`
+	// Region is where it happened, or -1 for news of the whole world. Gods are
+	// those it concerns, if it is about gods.
+	Region int   `json:"region"`
+	Gods   []int `json:"gods,omitempty"`
 }
 
+// State is one region: a square of land with at most one settlement. It is the
+// unit one worker simulates, and nothing outside it may be read or changed while
+// it runs, except to read the gods.
 type State struct {
-	Rules      int        `json:"rules_version"`
+	Index int `json:"index"`
+	// Ruler is the god whose region this is, or zero.
+	Ruler int `json:"ruler,omitempty"`
+	// God is the ruler, or a nameless one where nobody rules, and Gods all of
+	// them. They belong to the globe.
+	God  *God   `json:"-"`
+	Gods []*God `json:"-"`
+
+	// Habitable land has a site good enough for a settlement.
+	Habitable bool `json:"habitable"`
+
 	Seed       uint64     `json:"seed"`
 	Tick       int64      `json:"tick"`
 	Width      int        `json:"width"`
@@ -139,12 +156,24 @@ type State struct {
 	Tiles      []Tile     `json:"tiles"`
 	Climate    Climate    `json:"climate"`
 	Settlement Settlement `json:"settlement"`
-	God        God        `json:"god"`
+	Grace      Grace      `json:"grace"`
+	Fate       []Omen     `json:"fate,omitempty"`
 	NextEvent  int64      `json:"next_event"`
 
 	// Events holds what happened since the caller last drained it. It is an
 	// outbox, not part of the saved world.
 	Events []Event `json:"-"`
+}
+
+// Settled reports whether anyone lives here.
+func (w *State) Settled() bool { return w.Settlement.Tier != Abandoned }
+
+// Patron finds a god by ID. Zero gives the nameless one.
+func (w *State) Patron(id int) *God {
+	if id <= 0 || id > len(w.Gods) {
+		return &nobody
+	}
+	return w.Gods[id-1]
 }
 
 func (w *State) At(x, y int) *Tile { return &w.Tiles[y*w.Width+x] }
@@ -160,7 +189,7 @@ func (w *State) Emit(kind string, payload map[string]int64) {
 // EmitNamed records an event about one named person or family.
 func (w *State) EmitNamed(name, kind string, payload map[string]int64) {
 	w.NextEvent++
-	w.Events = append(w.Events, Event{ID: w.NextEvent, Tick: w.Tick, Type: kind, Payload: payload, Name: name})
+	w.Events = append(w.Events, Event{ID: w.NextEvent, Tick: w.Tick, Type: kind, Payload: payload, Name: name, Region: w.Index})
 }
 
 // DrainEvents returns the pending events and empties the outbox.
@@ -168,55 +197,6 @@ func (w *State) DrainEvents() []Event {
 	events := w.Events
 	w.Events = nil
 	return events
-}
-
-// Save replaces the file in one step, so a crash leaves the old save intact.
-func (w *State) Save(path string) error {
-	data, err := json.Marshal(w)
-	if err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".eon-save-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
-}
-
-func Load(path string) (*State, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	w := &State{}
-	if err := json.Unmarshal(data, w); err != nil {
-		return nil, fmt.Errorf("read %s: %w", path, err)
-	}
-	if w.Rules != RulesVersion {
-		return nil, fmt.Errorf("%s was saved under rules version %d, this build uses %d", path, w.Rules, RulesVersion)
-	}
-	if w.Width <= 0 || w.Height <= 0 || len(w.Tiles) != w.Width*w.Height {
-		return nil, fmt.Errorf("%s: map size does not match its tiles", path)
-	}
-	if s := &w.Settlement; s.Race < 0 || s.Race >= race.Count {
-		return nil, fmt.Errorf("%s: unknown race %d", path, s.Race)
-	}
-	if err := w.God.Avatar.Complete(); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	return w, nil
 }
 
 func Clamp(v, lo, hi int64) int64 { return max(lo, min(v, hi)) }

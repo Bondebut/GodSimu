@@ -14,6 +14,12 @@ const (
 	// demand.
 	FoodReserve = 150
 
+	// CrowdedCraft is how much less crafted goods cost to make in a town of
+	// CrowdTo people than in one of CrowdFrom, per thousand.
+	CrowdedCraft = 250
+	CrowdFrom    = 300
+	CrowdTo      = 700
+
 	// PerMerchant is how many people one merchant can serve.
 	PerMerchant = 60
 	// BuildingCoins is the monthly upkeep of a public building, milli-coins.
@@ -68,8 +74,27 @@ func setPrices(w *world.State) {
 	demand[world.Food] = s.DailyNeed() * (w.DaysToHarvest() + FoodReserve)
 	for good := range s.Market.Price {
 		ratio := (demand[good] + world.One) * 1_000_000 / (s.Stock[good] + world.One)
-		s.Market.Price[good] = BasePrice[good] * world.Clamp(sqrt(ratio), PriceFloor, PriceCeiling) / world.One
+		s.Market.Price[good] = cost(s, world.Good(good)) * world.Clamp(sqrt(ratio), PriceFloor, PriceCeiling) / world.One
 	}
+}
+
+// cost is the base price here. Goods that take craft are cheaper from people with a
+// gift for it, and where there are more hands than the land can use. That is what
+// a crowded town has to offer for other towns' food.
+func cost(s *world.Settlement, good world.Good) int64 {
+	job := world.NoJob
+	switch good {
+	case world.Stone, world.Ore:
+		job = world.Miner
+	case world.Planks:
+		job = world.Sawyer
+	case world.Charcoal, world.Iron, world.Tools:
+		job = world.Smith
+	default:
+		return BasePrice[good]
+	}
+	idle := CrowdedCraft * world.Ramp(s.People.Total(), CrowdFrom, CrowdTo) / world.One
+	return BasePrice[good] * world.One / s.Talent(job) * (world.One - idle) / world.One
 }
 
 // sqrt rounds down.

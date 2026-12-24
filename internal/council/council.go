@@ -71,8 +71,8 @@ func Utilities(w *world.State) [world.PolicyCount]int64 {
 		u[world.Industry] = u[world.Industry] * min(s.Stock[world.Wood]*world.One/fuel, world.One) / world.One
 	}
 	// The god's counsel weighs as much as the faithful have a say.
-	if w.Day() < w.God.CounselUntil {
-		u[w.God.Counsel] += w.God.Authority * CounselWeight / world.One
+	if w.Day() < w.Grace.CounselUntil {
+		u[w.Grace.Counsel] += w.Grace.Voice(w.Grace.CounselBy, w.Ruler) * CounselWeight / world.One
 	}
 	return u
 }

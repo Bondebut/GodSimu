@@ -26,7 +26,9 @@ type Person struct {
 	Spouse int64 `json:"spouse,omitempty"`
 	Job    Job   `json:"job,omitempty"`
 	Skill  int64 `json:"skill,omitempty"` // years in the job, up to MaxSkill
-	// Creed is the school the person follows, and Devotion how deeply, 0 to One.
+	// Patron is the god the person follows, Creed the school, and Devotion how
+	// deeply, 0 to One. Those who keep the old ways have no patron.
+	Patron   int   `json:"patron,omitempty"`
 	Creed    Tenet `json:"creed,omitempty"`
 	Devotion int64 `json:"devotion,omitempty"`
 	// Piety is an inborn leaning towards belief, One being usual. Zero means the
