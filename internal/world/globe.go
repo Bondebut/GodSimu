@@ -15,11 +15,13 @@ import (
 // that passes between them. Regions run side by side; what concerns more than one
 // of them happens here, once a day, while they all stand still.
 type Globe struct {
-	Rules     int        `json:"rules_version"`
-	Seed      uint64     `json:"seed"`
-	Tick      int64      `json:"tick"`
-	Cols      int        `json:"cols"`
-	Rows      int        `json:"rows"`
+	Rules int    `json:"rules_version"`
+	Seed  uint64 `json:"seed"`
+	Tick  int64  `json:"tick"`
+	Cols  int    `json:"cols"`
+	Rows  int    `json:"rows"`
+	// Span is the columns of each continent. Zero means the land is all one.
+	Span      int        `json:"span,omitempty"`
 	Regions   []*State   `json:"regions"`
 	Gods      []*God     `json:"gods"`
 	Ties      []Tie      `json:"ties,omitempty"`
@@ -87,15 +89,19 @@ func (g *Globe) Neighbours(i int) []int {
 	x, y := i%g.Cols, i/g.Cols
 	var out []int
 	for _, d := range [...][2]int{{0, -1}, {-1, 0}, {1, 0}, {0, 1}} {
-		if nx, ny := x+d[0], y+d[1]; nx >= 0 && ny >= 0 && nx < g.Cols && ny < g.Rows {
+		if nx, ny := x+d[0], y+d[1]; nx >= 0 && ny >= 0 && nx < g.Cols && ny < g.Rows && g.Continent(ny*g.Cols+nx) == g.Continent(i) {
 			out = append(out, ny*g.Cols+nx)
 		}
 	}
 	return out
 }
 
-// Apart is the distance between two towns, in milli-tiles.
+// Apart is the distance between two towns, in milli-tiles. All sea crossings are as
+// long as each other.
 func (g *Globe) Apart(a, b *State) int64 {
+	if g.Continent(a.Index) != g.Continent(b.Index) {
+		return SeaTiles * One
+	}
 	return Distance(
 		a.Index%g.Cols*MapSize+a.Settlement.X, a.Index/g.Cols*MapSize+a.Settlement.Y,
 		b.Index%g.Cols*MapSize+b.Settlement.X, b.Index/g.Cols*MapSize+b.Settlement.Y)
@@ -170,6 +176,9 @@ func (g *Globe) check() error {
 	if g.Cols <= 0 || g.Rows <= 0 || len(g.Regions) != g.Cols*g.Rows {
 		return errors.New("the regions do not fill the map")
 	}
+	if g.Span < 0 || g.Span > 0 && g.Cols%g.Span != 0 {
+		return errors.New("the continents do not fill the map")
+	}
 	for i, god := range g.Gods {
 		if god == nil || god.ID != i+1 || god.Seat < 0 || god.Seat >= len(g.Regions) {
 			return fmt.Errorf("god %d is out of place", i+1)
@@ -189,6 +198,10 @@ func (g *Globe) check() error {
 			return fmt.Errorf("region %d: map size does not match its tiles", i)
 		case w.Settlement.Race < 0 || w.Settlement.Race >= race.Count:
 			return fmt.Errorf("region %d: unknown race %d", i, w.Settlement.Race)
+		case w.Zone >= ZoneCount:
+			return fmt.Errorf("region %d: unknown climate %d", i, w.Zone)
+		case w.Settlement.Politics.Rule < 0 || w.Settlement.Politics.Rule >= BlocCount:
+			return fmt.Errorf("region %d: unknown government %d", i, w.Settlement.Politics.Rule)
 		case w.Ruler != 0 && !known(w.Ruler):
 			return fmt.Errorf("region %d is ruled by god %d, who does not exist", i, w.Ruler)
 		}

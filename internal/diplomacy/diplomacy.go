@@ -172,7 +172,11 @@ func Answer(g *world.Globe, god int, id int64, accept bool) error {
 		g.Warm(o.From, o.To, 100)
 		g.Tell("ALLIANCE", nil, o.From, o.To)
 	case world.OfferPeace:
-		set(g, o.From, o.To, world.Neutral)
+		before := g.Stance(o.From, o.To)
+		tie := set(g, o.From, o.To, world.Neutral)
+		if before == world.War {
+			tie.Truce = g.Day() + TruceYears*world.DaysPerYear
+		}
 		g.Warm(o.From, o.To, 150)
 		g.Tell("PEACE", nil, o.From, o.To)
 	default:

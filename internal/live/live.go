@@ -3,6 +3,7 @@
 package live
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -23,7 +24,7 @@ import (
 )
 
 // Release names this build to players and in the records it keeps.
-const Release = "0.5.0-alpha"
+const Release = "0.6.0-early-access"
 
 // RealTick is the time a tick takes when the world runs at its own pace: a world
 // year in 7.5 days.
@@ -68,13 +69,16 @@ type Wish struct {
 	Code    string       `json:"code"`    // join: from other computers
 	Seed    uint64       `json:"seed"`    // create
 	Others  int          `json:"others"`  // create: gods the world plays itself
+	Lands   int          `json:"lands"`   // create: continents, one if left out
 	Race    string       `json:"race"`    // create, enter
 	Avatar  world.Avatar `json:"avatar"`
-	Region  int          `json:"region"` // look, cast, counsel, decree
+	Region  int          `json:"region"` // look, cast, counsel, decree, back, levy
 	Power   string       `json:"power"`  // cast, unlock
 	Tile    int          `json:"tile"`
 	Faith   int64        `json:"faith"`  // offer
 	Policy  string       `json:"policy"` // counsel
+	Bloc    string       `json:"bloc"`   // back
+	Levy    int64        `json:"levy"`   // -1 lighter, 1 heavier
 	Zealous bool         `json:"zealous"`
 	Pace    Pace         `json:"pace"`
 
@@ -485,7 +489,7 @@ func (l *World) grant(p *player, wish Wish) error {
 func (l *World) wish(p *player, wish Wish) error {
 	g, god := l.globe, p.god
 	switch wish.Do {
-	case "look", "cast", "counsel", "decree":
+	case "look", "cast", "counsel", "decree", "back", "levy":
 		if wish.Region < 0 || wish.Region >= len(g.Regions) {
 			return divine.Unknown
 		}
@@ -498,6 +502,10 @@ func (l *World) wish(p *player, wish Wish) error {
 			return divine.Counsel(god, w, wish.Policy)
 		case "decree":
 			return divine.Decree(god, w, wish.Zealous)
+		case "back":
+			return divine.Back(god, w, wish.Bloc)
+		case "levy":
+			return divine.Levy(god, w, wish.Levy)
 		}
 		power, err := divine.ParsePower(wish.Power)
 		if err != nil {
@@ -567,9 +575,9 @@ func (l *World) create(p *player, wish Wish) error {
 	if wish.Others < 0 || wish.Others > world.MaxStewards {
 		return divine.Unknown
 	}
-	globe, err := world.NewGlobe(wish.Seed, world.Cols, world.Rows)
+	globe, err := world.NewWorld(wish.Seed, cmp.Or(wish.Lands, 1))
 	if err != nil {
-		return err
+		return divine.Unknown
 	}
 	god, err := globe.Enter(wish.Avatar, people)
 	if err != nil {

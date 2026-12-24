@@ -8,6 +8,13 @@ import (
 // ToolGain is the extra work done by someone with a tool, per thousand.
 const ToolGain = 250
 
+// The extra work done with the machines of a sound works, per thousand.
+const (
+	WorksCraft = 250
+	WorksMine  = 200
+	WorksFarm  = 80
+)
+
 // countHands adds up what each occupation can do today.
 func countHands(s *world.Settlement) {
 	s.Hands = world.Hands{}
@@ -18,6 +25,14 @@ func countHands(s *world.Settlement) {
 	boost := world.One + ToolGain*s.ToolCover()/world.One
 	for job := range s.Hands {
 		s.Hands[job] = s.Hands[job] * boost / world.One
+	}
+	if sound := s.Strength(world.Works); sound > 0 {
+		for _, m := range [...]struct {
+			job  world.Job
+			gain int64
+		}{{world.Farmer, WorksFarm}, {world.Miner, WorksMine}, {world.Sawyer, WorksCraft}, {world.Smith, WorksCraft}, {world.Artisan, WorksCraft}} {
+			s.Hands[m.job] = s.Hands[m.job] * (world.One + m.gain*sound/world.One) / world.One
+		}
 	}
 }
 
@@ -81,6 +96,9 @@ func work(w *world.State) {
 	houses, public := houseDemand(s), projectDemand(s)
 	built := c.do(world.Builder, houses+public)
 	for _, job := range economy.CraftJobs {
+		if w.Day() < s.Politics.Strike {
+			break // the workshops stand idle, and the hands find other work
+		}
 		used := economy.Produce(s, job, c.free[job])
 		c.do(job, used)
 	}
@@ -89,6 +107,7 @@ func work(w *world.State) {
 	}
 
 	c.do(world.Priest, c.free[world.Priest])
+	c.do(world.Scholar, c.free[world.Scholar])
 
 	// Everyone left over helps out, but no job takes all hands.
 	cut += c.call(world.NoJob, min(timber, total*400/world.One)-cut)

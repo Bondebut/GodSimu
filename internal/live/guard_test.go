@@ -186,10 +186,10 @@ func TestNoiseDoesNotStopTheWorld(t *testing.T) {
 
 	r := rand.New(rand.NewPCG(1, 2))
 	numbers := []int{-1 << 62, -1, 0, 1, 2, 3, 5, 11, 12, 4095, 4096, 1 << 62}
-	words := []string{"", "rain", "wrath", "food", "ally", "protect", "serve", "war", "enemy", "elf", "\x00", "🜂"}
+	words := []string{"", "rain", "wrath", "food", "ally", "protect", "serve", "war", "enemy", "elf", "guilds", "\x00", "🜂"}
 	number := func() int { return numbers[r.IntN(len(numbers))] }
 	word := func() string { return words[r.IntN(len(words))] }
-	kinds := []string{"look", "cast", "unlock", "offer", "counsel", "decree", "propose", "answer", "declare", "release", "enter", "pace", "", "nothing"}
+	kinds := []string{"look", "cast", "unlock", "offer", "counsel", "decree", "back", "levy", "propose", "answer", "declare", "release", "enter", "pace", "", "nothing"}
 	near, far := net.Pipe()
 	go io.Copy(io.Discard, far)
 	p := &player{conn: near, out: make(chan []byte, 1000), gone: make(chan struct{}), host: true}
@@ -204,6 +204,7 @@ func TestNoiseDoesNotStopTheWorld(t *testing.T) {
 			w.inbox <- message{from: p, wish: Wish{
 				Do: kinds[r.IntN(len(kinds))], Seed: r.Uint64(), Others: number(), Race: word(), Region: number(), Power: word(), Tile: number(),
 				Faith: int64(number()), Policy: word(), Pace: Pace(number()), God: number(), Kind: word(), Offer: int64(number()),
+				Bloc: word(), Levy: int64(number()), Lands: number(),
 				Accept: r.IntN(2) == 0, Stance: word(), Rebel: r.IntN(2) == 0, Terms: world.Terms{Tribute: int64(number())},
 			}}
 		}

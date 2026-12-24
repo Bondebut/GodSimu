@@ -38,7 +38,8 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("loadtest", flag.ContinueOnError)
-	players := fs.Int("players", 5, "gods with a player; the world has room for about 8")
+	players := fs.Int("players", 5, "gods with a player; a continent has room for about 8")
+	continents := fs.Int("continents", world.MaxContinents, "the size of the world")
 	watchers := fs.Int("watchers", 4, "more connections that wait in the lobby")
 	years := fs.Int64("years", 40, "how old the world is when the players come")
 	seconds := fs.Int("seconds", 20, "how long they play")
@@ -54,7 +55,7 @@ func run(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir)
 	path := filepath.Join(dir, "world.json")
-	g, err := prepare(ctx, *seed, *players, *years)
+	g, err := prepare(ctx, *seed, *continents, *players, *years)
 	if err != nil {
 		return err
 	}
@@ -98,8 +99,8 @@ func run(ctx context.Context, args []string) error {
 func secret(i int) string { return fmt.Sprintf("loadtest player number %d", i) }
 
 // prepare makes a world in which every player has had a god for some years.
-func prepare(ctx context.Context, seed uint64, players int, years int64) (*world.Globe, error) {
-	g, err := world.NewGlobe(seed, world.Cols, world.Rows)
+func prepare(ctx context.Context, seed uint64, continents, players int, years int64) (*world.Globe, error) {
+	g, err := world.NewWorld(seed, continents)
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +216,7 @@ func (b *bot) play(addr string, until time.Time) error {
 
 func (b *bot) wish(r *rand.Rand) live.Wish {
 	region, god := r.IntN(b.regions), r.IntN(b.gods)+1
-	switch r.IntN(7) {
+	switch r.IntN(9) {
 	case 0, 1:
 		return live.Wish{Do: "look", Region: region}
 	case 2:
@@ -225,6 +226,10 @@ func (b *bot) wish(r *rand.Rand) live.Wish {
 	case 4:
 		return live.Wish{Do: "counsel", Region: region, Policy: "food"}
 	case 5:
+		return live.Wish{Do: "back", Region: region, Bloc: world.Bloc(r.IntN(int(world.BlocCount))).String()}
+	case 6:
+		return live.Wish{Do: "levy", Region: region, Levy: int64(r.IntN(2))*2 - 1}
+	case 7:
 		return live.Wish{Do: "propose", God: god, Kind: world.OfferKind(r.IntN(3)).String()}
 	}
 	return live.Wish{Do: "declare", God: god, Stance: "neutral"}

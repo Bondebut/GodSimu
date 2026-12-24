@@ -51,8 +51,8 @@ func befriend(t *testing.T, g *world.Globe, a, b int, kind world.OfferKind, term
 // world luck can go either way, so it adds several up.
 func TestTradeEasesHunger(t *testing.T) {
 	t.Parallel()
-	const seeds, years = 4, 45
-	var days [2][seeds]int64
+	const seeds, years = 8, 45
+	var days, dead [2][seeds]int64
 	t.Run("worlds", func(t *testing.T) {
 		for open := range 2 {
 			for seed := range seeds {
@@ -73,18 +73,23 @@ func TestTradeEasesHunger(t *testing.T) {
 							}
 						}
 					}
+					for _, w := range g.Regions {
+						dead[open][seed] += w.Settlement.People.Starved
+					}
 				})
 			}
 		}
 	})
-	var closed, open int64
-	for seed := range seeds {
-		closed += days[0][seed]
-		open += days[1][seed]
+	var hungry, starved [2]int64
+	for open := range 2 {
+		for seed := range seeds {
+			hungry[open] += days[open][seed]
+			starved[open] += dead[open][seed]
+		}
 	}
-	t.Logf("%v hungry days with closed borders, %v with allies", days[0], days[1])
-	if open >= closed {
-		t.Errorf("trade did not ease hunger: %d days without it, %d with it", closed, open)
+	t.Logf("closed borders and allies: %v hungry days, %v dead from want", days, dead)
+	if hungry[1] >= hungry[0] || starved[1] >= starved[0] {
+		t.Errorf("trade did not ease hunger: %v hungry days, %v dead", hungry, starved)
 	}
 }
 
@@ -584,10 +589,12 @@ func TestAnythingGodsDoToEachOtherIsSound(t *testing.T) {
 				default:
 					tile := (w.Settlement.Y+pick(9)-4)*w.Width + w.Settlement.X + pick(9) - 4
 					note("miracle", divine.Cast(g, g.God(from), w, world.Power(pick(int(world.PowerCount))), tile))
-					note("counsel", divine.Counsel(g.God(from), w, world.Policy(pick(3)).String()))
+					note("counsel", divine.Counsel(g.God(from), w, world.Policy(pick(int(world.PolicyCount))).String()))
+					note("back", divine.Back(g.God(from), w, world.Bloc(pick(int(world.BlocCount))).String()))
+					note("levy", divine.Levy(g.God(from), w, int64(pick(3)-1)))
 				}
 			}
-			for _, what := range []string{"offer", "answer", "declare enemy", "declare war", "release", "miracle", "counsel"} {
+			for _, what := range []string{"offer", "answer", "declare enemy", "declare war", "release", "miracle", "counsel", "back", "levy"} {
 				if worked[what] == 0 {
 					t.Errorf("%s never worked", what)
 				}

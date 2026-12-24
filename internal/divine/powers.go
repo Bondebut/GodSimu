@@ -40,9 +40,10 @@ var Gifts = [world.PowerCount]Gift{
 	world.Rain: {Rank: Major, Cost: 120, Tires: 220, Faith: 300, Element: "water",
 		Answers: []world.Plea{world.PleaRain, world.PleaFood}},
 	world.Shield: {Rank: Major, Cost: 120, Tires: 220, Faith: 2000, Knowledge: 60, Element: "earth",
-		Answers: []world.Plea{world.PleaFood, world.PleaWarmth}},
-	world.Restore: {Rank: Divine, Cost: 260, Tires: 450, Faith: 8000, Knowledge: 250, Element: "nature"},
-	world.Wrath:   {Rank: Divine, Cost: 260, Tires: 450, Aimed: true, Radius: world.One, Faith: 5000, Knowledge: 150, Element: "fire"},
+		Answers: []world.Plea{world.PleaFood, world.PleaWarmth, world.PleaHealth}},
+	world.Restore: {Rank: Divine, Cost: 260, Tires: 450, Faith: 8000, Knowledge: 250, Element: "nature",
+		Answers: []world.Plea{world.PleaHealth}},
+	world.Wrath: {Rank: Divine, Cost: 260, Tires: 450, Aimed: true, Radius: world.One, Faith: 5000, Knowledge: 150, Element: "fire"},
 }
 
 const (
@@ -176,19 +177,13 @@ func Unlock(globe *world.Globe, g *world.God, p world.Power) error {
 // Counsel asks a region's council to lean towards a policy for a year. Any god
 // people there would follow can speak to it.
 func Counsel(g *world.God, w *world.State, policy string) error {
-	if w.Settlement.Tier == world.Abandoned {
-		return NoPeople
-	}
 	for p := range world.PolicyCount {
 		if p.String() != policy {
 			continue
 		}
-		voice := w.Grace.Voice(g.ID, w.Ruler)
-		if w.Ruler != g.ID && voice == 0 {
-			return NotRuler
-		}
-		if g.Faith < CounselFaith*world.One {
-			return NoFaith
+		voice, err := audible(g, w)
+		if err != nil {
+			return err
 		}
 		g.Faith -= CounselFaith * world.One
 		w.Grace.Counsel, w.Grace.CounselBy, w.Grace.CounselUntil = p, g.ID, w.Day()+CounselDays
@@ -196,6 +191,57 @@ func Counsel(g *world.God, w *world.State, policy string) error {
 		return nil
 	}
 	return Unknown
+}
+
+// audible is how far a god's word carries in a region's own affairs. It refuses a
+// god nobody there would listen to, or one who cannot pay for being heard.
+func audible(g *world.God, w *world.State) (int64, error) {
+	voice := w.Grace.Voice(g.ID, w.Ruler)
+	switch {
+	case w.Settlement.Tier == world.Abandoned:
+		return 0, NoPeople
+	case w.Ruler != g.ID && voice == 0:
+		return 0, NotRuler
+	case g.Faith < CounselFaith*world.One:
+		return 0, NoFaith
+	}
+	return voice, nil
+}
+
+// Back puts a god's word behind one of the groups that want to govern a town, for
+// a year.
+func Back(g *world.God, w *world.State, bloc string) error {
+	for b := range world.BlocCount {
+		if b.String() != bloc {
+			continue
+		}
+		voice, err := audible(g, w)
+		if err != nil {
+			return err
+		}
+		g.Faith -= CounselFaith * world.One
+		p := &w.Settlement.Politics
+		p.Backed, p.BackedBy, p.BackedUntil = b, g.ID, w.Day()+CounselDays
+		w.Emit("BACKED", map[string]int64{"bloc": int64(b), "authority": voice, "god": int64(g.ID)})
+		return nil
+	}
+	return Unknown
+}
+
+// Levy asks a council for lighter taxes with -1 or heavier ones with 1, for a year.
+func Levy(g *world.God, w *world.State, by int64) error {
+	if by != -1 && by != 1 {
+		return Unknown
+	}
+	voice, err := audible(g, w)
+	if err != nil {
+		return err
+	}
+	g.Faith -= CounselFaith * world.One
+	p := &w.Settlement.Politics
+	p.Levy, p.LevyBy, p.LevyUntil = by, g.ID, w.Day()+CounselDays
+	w.Emit("LEVY", map[string]int64{"by": by, "authority": voice, "god": int64(g.ID)})
+	return nil
 }
 
 // Decree demands one faith for all, or lets everyone believe as they will.
@@ -340,7 +386,7 @@ func strike(god *world.God, w *world.State, r *world.Rand, p world.Power, tile i
 	case world.Growth:
 		var gained int64
 		around(w, tile, Gifts[p].Radius, func(t *world.Tile) {
-			if t.Biome != world.Forest || t.Field || t.Built() {
+			if !t.Biome.Wild() || t.Field || t.Built() {
 				return
 			}
 			fuller := min(t.Trees+t.TreeCap()*GrownTrees/world.One, t.TreeCap())
@@ -370,6 +416,7 @@ func strike(god *world.God, w *world.State, r *world.Rand, p world.Power, tile i
 			return nil, NoEffect
 		}
 		g.ShieldUntil = day + ShieldDays
+		s.Sick /= 2
 		return map[string]int64{"days": ShieldDays}, nil
 	case world.Restore:
 		return restore(w)
@@ -416,7 +463,9 @@ func restore(w *world.State) (map[string]int64, error) {
 		settlement.FinishProject(w)
 		mended++
 	}
-	if mended+houses == 0 {
+	cured := s.Sick
+	s.Sick = 0
+	if mended+houses+cured == 0 {
 		return nil, NoEffect
 	}
 	return map[string]int64{"buildings": mended, "houses": houses}, nil
@@ -512,7 +561,7 @@ func hallow(w *world.State, p world.Power, tile int) {
 	}
 	site, best := -1, int64(0)
 	w.EachInReach(func(i int, t *world.Tile, _ int64) {
-		if t.Biome == world.Water || t.Biome == world.Mountain || t.Field || t.Sacred || t.Built() {
+		if !t.Biome.Dry() || t.Field || t.Sacred || t.Built() {
 			return
 		}
 		d := world.Distance(tile%w.Width, tile/w.Width, i%w.Width, i/w.Width)

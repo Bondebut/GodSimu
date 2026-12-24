@@ -2,10 +2,15 @@ extends Node2D
 ## Draws the land of one region as an isometric map. It is cut into chunks, and only
 ## the ones that look different and are on screen are drawn again, a few at a time.
 
+const Text := preload("res://text.gd")
 const HALF := Vector2(32, 16)
 const GRASS := 1
 const FOREST := 2
 const MOUNTAIN := 3
+const SEA := 4
+const DESERT := 5
+const SWAMP := 6
+const TUNDRA := 7
 
 # Ground colour by month, from early spring to late winter.
 const LAND_TINT: Array[Color] = [
@@ -34,6 +39,8 @@ const TILES := {
 	"grass": preload("res://art/grass.svg"), "woods": preload("res://art/woods.svg"),
 	"water": preload("res://art/water.svg"), "rock": preload("res://art/rock.svg"),
 	"plough": preload("res://art/plough.svg"), "field": preload("res://art/field.svg"),
+	"sea": preload("res://art/sea.svg"), "desert": preload("res://art/desert.svg"),
+	"swamp": preload("res://art/swamp.svg"), "tundra": preload("res://art/tundra.svg"),
 }
 const SNOW := preload("res://art/snow.svg")
 const CROP := preload("res://art/crop.svg")
@@ -45,8 +52,12 @@ const BUILDINGS: Array[Texture2D] = [
 	null, preload("res://art/sawmill.svg"), preload("res://art/quarry.svg"), preload("res://art/granary.svg"),
 	preload("res://art/market.svg"), preload("res://art/mine.svg"), preload("res://art/kiln.svg"),
 	preload("res://art/smelter.svg"), preload("res://art/smithy.svg"), preload("res://art/town_hall.svg"),
-	preload("res://art/temple.svg"),
+	preload("res://art/temple.svg"), preload("res://art/school.svg"), preload("res://art/harbour.svg"),
+	preload("res://art/vineyard.svg"), preload("res://art/spice_garden.svg"), preload("res://art/fur_lodge.svg"),
+	preload("res://art/works.svg"), preload("res://art/tower.svg"), preload("res://art/monument.svg"),
 ]
+## The ground that shows around buildings where it is not grass.
+const BARE := {DESERT: "desert", TUNDRA: "tundra"}
 const BUILDING_LOOK := 10000
 const CHUNK := 8 # tiles along each side
 const CHUNKS_PER_FRAME := 6
@@ -59,6 +70,7 @@ var looks := PackedInt32Array()
 var month := 0
 var drought := false
 var centre := 0
+var zone := "temperate"
 
 var across := 0 # chunks
 var grounds: Array[Node2D] = []
@@ -100,6 +112,7 @@ func setup(replay: Dictionary) -> void:
 	width = int(replay.width)
 	height = int(replay.height)
 	biomes = replay.biomes
+	zone = Text.zone(int(replay.region), replay)
 	centre = int(replay.centre_y) * width + int(replay.centre_x)
 	looks.resize(width * height)
 	looks.fill(0)
@@ -226,7 +239,7 @@ func _draw_tile(on: Node2D, i: int, land: Color) -> void:
 	if look >= BUILDING_LOOK and int(biomes[i]) == MOUNTAIN:
 		_put(on, TILES.rock, at)
 	elif look >= 100:
-		_put(on, TILES.grass, at, land)
+		_put(on, TILES[BARE.get(int(biomes[i]), "grass")], at, land)
 	elif kind == 2:
 		_put(on, TILES.field, at)
 		_put(on, CROP, at, CROP_TINT[month])
@@ -237,9 +250,22 @@ func _draw_tile(on: Node2D, i: int, land: Color) -> void:
 			GRASS: _put(on, TILES.grass, at, land)
 			FOREST: _put(on, TILES.woods, at, land)
 			MOUNTAIN: _put(on, TILES.rock, at)
+			SEA: _put(on, TILES.sea, at)
+			DESERT: _put(on, TILES.desert, at)
+			SWAMP: _put(on, TILES.swamp, at, land)
+			TUNDRA: _put(on, TILES.tundra, at, land)
 			_: _put(on, TILES.water, at)
-	if SNOW_BY_MONTH[month] > 0 and int(biomes[i]) != 0:
-		_put(on, SNOW, at, Color(1, 1, 1, SNOW_BY_MONTH[month]))
+	var snow := _snow()
+	if snow > 0 and not int(biomes[i]) in [0, SEA]:
+		_put(on, SNOW, at, Color(1, 1, 1, snow))
+
+
+## The south hardly sees any, and the north has more of it.
+func _snow() -> float:
+	match zone:
+		"south": return SNOW_BY_MONTH[month] * 0.15
+		"north": return minf(SNOW_BY_MONTH[month] * 1.25, 0.95)
+	return SNOW_BY_MONTH[month]
 
 
 func _draw_things(chunk: int) -> void:

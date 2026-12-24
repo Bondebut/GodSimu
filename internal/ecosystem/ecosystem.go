@@ -13,6 +13,9 @@ const (
 	// Tended is how much faster the woods in reach grow while the council
 	// protects them and people plant and thin, per thousand.
 	Tended = 1500
+	// Forested is how much faster they grow for people who know forestry, per
+	// thousand.
+	Forested = 1250
 	// SeedPerYear is what a fully wooded neighbour seeds onto a tile, milli-units.
 	SeedPerYear = 1500
 	// SoilRest is the share of lost fertility a resting tile regains per year,
@@ -46,6 +49,14 @@ func growForest(w *world.State) {
 	// Around half the year is too cold, so the warm half counts double.
 	vigour := 2 * season * wet / world.One
 
+	care := int64(world.One)
+	if w.Settlement.Council.Conserve {
+		care = Tended
+	}
+	if w.Settled() && w.Settlement.Knows(world.Forestry) {
+		care = care * Forested / world.One
+	}
+
 	cover := make([]int64, len(w.Tiles))
 	for i := range w.Tiles {
 		cover[i] = w.Tiles[i].Trees / 1000 // One at 1000 units, a full forest
@@ -66,9 +77,8 @@ func growForest(w *world.State) {
 			room := (limit - t.Trees) * world.One / limit
 			grown := t.Trees * TreeGrowth / 1000 * room / world.One
 			seeded := SeedPerYear * around / world.One * room / world.One
-			if t.Biome == world.Forest && w.Settlement.Council.Conserve &&
-				world.Distance(w.Settlement.X, w.Settlement.Y, x, y) <= world.Reach {
-				grown, seeded = grown*Tended/1000, seeded*Tended/1000
+			if care != world.One && t.Biome.Wild() && world.Distance(w.Settlement.X, w.Settlement.Y, x, y) <= world.Reach {
+				grown, seeded = grown*care/world.One, seeded*care/world.One
 			}
 			t.Trees = min(t.Trees+(grown+seeded)*vigour/world.One/stepsPerYear, limit)
 			if t.Trees > Overgrown {

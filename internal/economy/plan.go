@@ -25,6 +25,12 @@ const (
 	// workshops must leave for the hearths, milli-units.
 	FuelPerHead = 3300
 	WinterFuel  = 1500
+
+	// BetterTools is ToolWear once people know their metals.
+	BetterTools = 300
+	// LuxuryPerHead is how much of each luxury a person would enjoy in a year,
+	// milli-units.
+	LuxuryPerHead = 800
 )
 
 // Blueprint is what a building takes to put up and who works there.
@@ -47,6 +53,30 @@ var Blueprints = [world.BuildingCount]Blueprint{
 	world.Smithy:      {Cost: goods(0, 40, 30), Work: 150 * world.One, Slots: 8, People: 150},
 	world.TownHall:    {Cost: goods(0, 120, 120), Work: 500 * world.One, People: 300},
 	world.Temple:      {Cost: goods(0, 60, 60), Work: 300 * world.One, People: 140},
+	world.School:      {Cost: goods(0, 60, 80), Work: 350 * world.One, Slots: 10, People: 220},
+	world.Harbour:     {Cost: goods(60, 60, 80), Work: 400 * world.One, People: 180},
+	world.Vineyard:    {Cost: goods(0, 20, 30), Work: 120 * world.One, Slots: 12, People: 170},
+	world.SpiceGarden: {Cost: goods(0, 20, 30), Work: 120 * world.One, Slots: 12, People: 170},
+	world.FurLodge:    {Cost: goods(0, 20, 30), Work: 120 * world.One, Slots: 12, People: 170},
+	world.Works:       {Cost: iron(goods(0, 150, 120), 25), Work: 700 * world.One, People: 330},
+	world.Tower:       {Cost: iron(goods(0, 180, 80), 10), Work: 700 * world.One, People: 330},
+	world.Monument:    {Cost: iron(goods(0, 500, 200), 20), Work: 3000 * world.One, People: 420},
+}
+
+// Calls is the art a building takes, plus one. Zero means anyone can put it up.
+var Calls = [world.BuildingCount]world.Art{
+	world.School: world.Letters + 1, world.Harbour: world.Seafaring + 1, world.Works: world.Machinery + 1,
+	world.Tower: world.Arcana + 1, world.Monument: world.Engineering + 1,
+}
+
+// Estates make the luxury of their climate.
+var Estates = [world.ZoneCount]world.BuildingKind{
+	world.Temperate: world.Vineyard, world.South: world.SpiceGarden, world.North: world.FurLodge,
+}
+
+func iron(cost world.Stock, n int64) world.Stock {
+	cost[world.Iron] = n * world.One
+	return cost
 }
 
 func goods(wood, stone, planks int64) world.Stock {
@@ -69,13 +99,17 @@ var Recipes = [world.BuildingCount]Recipe{
 	world.Kiln:    {Job: world.Smith, In: world.Stock{world.Wood: 2000}, Out: world.Charcoal, Make: 1000, Work: 2000},
 	world.Smelter: {Job: world.Smith, In: world.Stock{world.Ore: 2000, world.Charcoal: 1000}, Out: world.Iron, Make: 1000, Work: 6000},
 	world.Smithy:  {Job: world.Smith, In: world.Stock{world.Iron: 1000, world.Charcoal: 1000}, Out: world.Tools, Make: 1000, Work: 10000},
+
+	world.Vineyard:    {Job: world.Artisan, Out: world.Wine, Make: 1000, Work: 4000},
+	world.SpiceGarden: {Job: world.Artisan, Out: world.Spice, Make: 1000, Work: 4000},
+	world.FurLodge:    {Job: world.Artisan, Out: world.Furs, Make: 1000, Work: 4000},
 }
 
 // CraftJobs are the jobs that work from recipes.
-var CraftJobs = [...]world.Job{world.Miner, world.Sawyer, world.Smith}
+var CraftJobs = [...]world.Job{world.Miner, world.Sawyer, world.Smith, world.Artisan}
 
 // ToolGoal is the share of the workers the council wants to equip, per thousand.
-var ToolGoal = [world.PolicyCount]int64{world.Balanced: 750, world.FoodFirst: 600, world.Industry: 1000}
+var ToolGoal = [world.PolicyCount]int64{world.Balanced: 750, world.FoodFirst: 600, world.Industry: 1000, world.TradeFirst: 750, world.Learning: 750}
 
 // Needs is what the settlement expects to use in a year and wants in store.
 type Needs struct{ Use, Target world.Stock }
@@ -108,12 +142,12 @@ func plan(s *world.Settlement, orders *world.Stock) Needs {
 		n.Target[world.Tools] = goal + orders[world.Tools]/4
 		inUse := min(s.Stock[world.Tools], workers)
 		// Fill the gap over a year.
-		tools = inUse*ToolWear/world.One + max(goal-inUse, 0) + orders[world.Tools]
+		tools = inUse*wear(s)/world.One + max(goal-inUse, 0) + orders[world.Tools]
 		tools = min(tools, s.Has(world.Smithy)*Blueprints[world.Smithy].Slots*world.DaysPerYear*
 			world.One/Recipes[world.Smithy].Work*world.One)
 		n.Use[world.Tools] = tools
 		iron = tools
-		want(world.Iron, iron, 0)
+		want(world.Iron, iron, project[world.Iron])
 	}
 	if s.Has(world.Smelter) > 0 {
 		charcoal = iron + tools
@@ -130,9 +164,22 @@ func plan(s *world.Settlement, orders *world.Stock) Needs {
 	if s.Has(world.Quarry) > 0 {
 		want(world.Stone, buildings*UpkeepStone*world.MonthsPerYear, 10*world.One+project[world.Stone])
 	}
+	if s.Has(world.MarketPlace) > 0 {
+		for _, good := range world.Luxuries {
+			want(good, people*LuxuryPerHead, 0)
+		}
+	}
 	repairs := s.Houses * HouseRepair * world.MonthsPerYear
 	crafts := (planks+orders[world.Planks])*4/3 + charcoal*2 + orders[world.Wood]
 	n.Use[world.Wood] = people*FuelPerHead + repairs + crafts
 	n.Target[world.Wood] = people*3*world.One + repairs + crafts/4 + 3*HouseWood + project[world.Wood]
 	return n
+}
+
+// wear is the share of the tools in use that wear out in a year, per thousand.
+func wear(s *world.Settlement) int64 {
+	if s.Knows(world.Metallurgy) {
+		return BetterTools
+	}
+	return ToolWear
 }

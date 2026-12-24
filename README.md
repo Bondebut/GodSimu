@@ -1,6 +1,6 @@
 # EON: Gods of the Living World
 
-เกมเทพรุ่นทดสอบ 0.5.0-alpha (Milestone 5): คุณเป็นเทพของผู้คนที่บริหารตัวเองได้ บนทวีปที่มีเทพองค์อื่นอยู่ด้วย ทั้งผู้เล่นคนอื่นและเทพที่โลกเล่นเอง รับศรัทธา ใช้ปาฏิหาริย์ ค้าขาย ผูกมิตร รับบริวาร หรือทำสงคราม
+เกมเทพรุ่น 0.6.0-early-access (Milestone 6): คุณเป็นเทพของผู้คนที่บริหารตัวเองได้ ในโลก 1-3 ทวีปที่มีเทพองค์อื่นอยู่ด้วย ทั้งผู้เล่นคนอื่นและเทพที่โลกเล่นเอง รับศรัทธา ใช้ปาฏิหาริย์ หนุนหลังกลุ่มการเมือง ค้าขายข้ามทะเล ผูกมิตร รับบริวาร หรือทำสงคราม มีหกเผ่า ห้าการปกครอง และเทคโนโลยีที่ผู้คนค้นพบเองจากงานที่ทำ
 
 - [กติกาจำลองโลก](docs/world-simulation.md)
 - `internal/`, `cmd/` แกนจำลองและเซิร์ฟเวอร์ (Go 1.27)
@@ -41,7 +41,7 @@ go run ./cmd/server -lan
 
 ### ควบคุม
 
-ลากเพื่อเลื่อน หมุนล้อเมาส์เพื่อซูม เว้นวรรคเพื่อหยุดหรือเล่นต่อ พลังที่ต้องเลือกพื้นที่ ให้แตะบนแผนที่ กด Esc หรือคลิกขวาเพื่อยกเลิก ถ้าไม่ได้เปิดเซิร์ฟเวอร์ ยังดูโลกตัวอย่าง 25 ปีได้ โลกจาก Milestone 4 เล่นต่อได้ จาก Milestone 3 เปิดไม่ได้
+ลากเพื่อเลื่อน หมุนล้อเมาส์เพื่อซูม เว้นวรรคเพื่อหยุดหรือเล่นต่อ พลังที่ต้องเลือกพื้นที่ ให้แตะบนแผนที่ กด Esc หรือคลิกขวาเพื่อยกเลิก ถ้าไม่ได้เปิดเซิร์ฟเวอร์ ยังดูโลกตัวอย่าง 25 ปีได้ โลกจาก Milestone 4 และ 5 เล่นต่อได้ จาก Milestone 3 เปิดไม่ได้
 
 บนจอสัมผัส ลากด้วยนิ้วเดียว ซูมด้วยสองนิ้ว พลังที่ต้องเลือกพื้นที่ให้แตะครั้งแรกเพื่อเล็ง แตะซ้ำที่เดิมเพื่อใช้ ปุ่มเมนูมีคู่มือ ขนาดตัวอักษร และที่ส่งความเห็น
 
@@ -59,11 +59,12 @@ alpha/package.sh android   # และ dist/EON.apk
 ```sh
 go run ./cmd/simulation -seed 9 -years 60          # ตารางรายปี เทพไม่ทำอะไร
 go run ./cmd/simulation -seed 9 -care              # เทพตอบคำอธิษฐานเอง
-go run ./cmd/simulation -others 4 -care            # ทวีปที่มีเทพอื่นอีก 4 องค์ (0-5)
+go run ./cmd/simulation -others 4 -care            # โลกที่มีเทพอื่นอีก 4 องค์ (0-8)
+go run ./cmd/simulation -continents 3 -others 8    # จำนวนทวีป (1-3)
 go run ./cmd/simulation -element water             # ธาตุของเทพ: nature, water, fire, earth
 go run ./cmd/simulation -seed 9 -replay out.json   # บันทึกไว้เปิดในหน้าจอเกม
-go run ./cmd/simulation -race dwarf                # เผ่า: human, elf, dwarf
-go run ./cmd/simulation -policy industry           # ตรึงนโยบาย: balanced, food, industry (auto = ให้สภาเลือก)
+go run ./cmd/simulation -race dwarf                # เผ่า: human, elf, dwarf, orc, lizardfolk, insectoid
+go run ./cmd/simulation -policy industry           # ตรึงนโยบาย: balanced, food, industry, trade, learning (auto = ให้สภาเลือก)
 go run ./cmd/simulation -save world.json           # แล้วเล่นต่อด้วย -load world.json
 go run ./cmd/loadtest                              # ผู้เล่นจำลองหลายคนกับเซิร์ฟเวอร์จริง
 go test ./...

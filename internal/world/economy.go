@@ -18,14 +18,21 @@ const (
 	Charcoal
 	Iron
 	Tools
+	Wine
+	Spice
+	Furs
 	GoodCount
 )
 
 func (g Good) String() string {
-	return [...]string{"food", "wood", "stone", "planks", "ore", "charcoal", "iron", "tools"}[g]
+	return [...]string{"food", "wood", "stone", "planks", "ore", "charcoal", "iron", "tools", "wine", "spice", "furs"}[g]
 }
 
 type Stock [GoodCount]int64
+
+// Luxuries are what people enjoy but can do without. Each comes from one climate
+// alone, so the only way to have them all is to trade.
+var Luxuries = [ZoneCount]Good{Temperate: Wine, South: Spice, North: Furs}
 
 type Job int
 
@@ -40,11 +47,13 @@ const (
 	Smith
 	Merchant
 	Priest
+	Artisan
+	Scholar
 	JobCount
 )
 
 func (j Job) String() string {
-	return [...]string{"none", "farmer", "forager", "woodcutter", "builder", "miner", "sawyer", "smith", "merchant", "priest"}[j]
+	return [...]string{"none", "farmer", "forager", "woodcutter", "builder", "miner", "sawyer", "smith", "merchant", "priest", "artisan", "scholar"}[j]
 }
 
 // Hands is an amount of work for each job, in milli-worker-days.
@@ -70,12 +79,19 @@ const (
 // Talent is how good this people is at a job, by race and by what their
 // civilization has become, per thousand.
 func (s *Settlement) Talent(j Job) int64 {
+	t := s.gift(j)
+	t = t * (One + s.Lore.gain(j) + Boons[s.Politics.Rule].gain(j)) / One
+	if j == Miner && s.Vein {
+		t = t * (One + VeinGain) / One
+	}
+	return t
+}
+
+// gift is what this people brings to a job before anything it has learnt.
+func (s *Settlement) gift(j Job) int64 {
 	r, way := s.Traits(), s.Way()
 	if way == nil {
 		way = &race.Path{}
-	}
-	if j == Miner && s.Vein {
-		return (r.Mine + way.Mine) * (One + VeinGain) / One
 	}
 	switch j {
 	case Farmer:
@@ -88,10 +104,12 @@ func (s *Settlement) Talent(j Job) int64 {
 		return r.Build + way.Build
 	case Miner:
 		return r.Mine + way.Mine
-	case Sawyer, Smith:
+	case Sawyer, Smith, Artisan:
 		return r.Craft + way.Craft
 	case Merchant:
 		return r.Trade + way.Trade
+	case Scholar:
+		return r.Learn
 	}
 	return One
 }
@@ -110,11 +128,20 @@ const (
 	Smithy
 	TownHall
 	Temple
+	School
+	Harbour
+	Vineyard
+	SpiceGarden
+	FurLodge
+	Works
+	Tower
+	Monument
 	BuildingCount
 )
 
 func (k BuildingKind) String() string {
-	return [...]string{"none", "sawmill", "quarry", "granary", "market", "mine", "kiln", "smelter", "smithy", "town_hall", "temple"}[k]
+	return [...]string{"none", "sawmill", "quarry", "granary", "market", "mine", "kiln", "smelter", "smithy", "town_hall", "temple",
+		"school", "harbour", "vineyard", "spice_garden", "fur_lodge", "works", "tower", "monument"}[k]
 }
 
 type Building struct {
@@ -125,6 +152,35 @@ type Building struct {
 
 // Efficiency is the share of its full output a building manages.
 func (b *Building) Efficiency() int64 { return One/2 + b.Condition/2 }
+
+const (
+	// EasyOre is the ore a mine gives up before the digging gets harder, and
+	// DeepOre how much has come out when it is as hard as it gets, milli-units.
+	EasyOre = 3000 * One
+	DeepOre = 15_000 * One
+	// DeepLoss is the share of a miner's work lost at that depth, per thousand.
+	DeepLoss = 450
+)
+
+// Yield is the share of its full output a workshop manages here.
+func (s *Settlement) Yield(b *Building) int64 {
+	y := b.Efficiency()
+	if b.Kind == Mine {
+		y = y * (One - DeepLoss*Ramp(s.Dug, EasyOre, DeepOre)/One) / One
+	}
+	return y
+}
+
+// Strength is how well the best building of a kind works, or zero without one.
+func (s *Settlement) Strength(k BuildingKind) int64 {
+	var best int64
+	for i := range s.Buildings {
+		if s.Buildings[i].Kind == k {
+			best = max(best, s.Buildings[i].Efficiency())
+		}
+	}
+	return best
+}
 
 // Has counts the standing buildings of a kind.
 func (s *Settlement) Has(k BuildingKind) int64 {
@@ -152,10 +208,14 @@ const (
 	Balanced Policy = iota
 	FoodFirst
 	Industry
+	TradeFirst
+	Learning
 	PolicyCount
 )
 
-func (p Policy) String() string { return [...]string{"balanced", "food", "industry"}[p] }
+func (p Policy) String() string {
+	return [...]string{"balanced", "food", "industry", "trade", "learning"}[p]
+}
 
 // Council is the village's own government. It reviews its policy every month.
 type Council struct {
@@ -181,7 +241,7 @@ func (c *Council) Hold(policy string, day int64) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("unknown policy %q: choose balanced, food, industry or auto", policy)
+	return fmt.Errorf("unknown policy %q: choose balanced, food, industry, trade, learning or auto", policy)
 }
 
 // Market holds prices and the month's account. Coins are milli-coins.

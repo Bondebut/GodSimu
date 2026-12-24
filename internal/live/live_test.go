@@ -142,7 +142,7 @@ func TestPlayAWorldAndComeBack(t *testing.T) {
 	if err != nil || old.Seed != 4 {
 		t.Errorf("the old world is lost: %v", err)
 	}
-	c.say(Wish{Do: "create", Seed: 5, Race: "orc"})
+	c.say(Wish{Do: "create", Seed: 5, Race: "goblin"})
 	c.until("refused")
 }
 

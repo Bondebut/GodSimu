@@ -38,6 +38,12 @@ const (
 	StarvingDeaths = 800
 	// FreezingDeaths is the same for no fuel at all.
 	FreezingDeaths = 200
+	// SickDeaths is the same at the height of a plague, for one usual person.
+	SickDeaths = 170
+	// Healed is the share of the usual deaths, and Nursed of those from sickness,
+	// that are left where medicine is known, per thousand.
+	Healed = 880
+	Nursed = 500
 
 	wellFed = 850_000
 
@@ -88,28 +94,36 @@ func deaths(r *world.Rand, w *world.State) {
 	p, traits := &s.People, s.Traits()
 	const daily = world.PerBillion / 1000 / world.DaysPerYear
 	want := shortfall(p.Nutrition)*StarvingDeaths*10 + shortfall(p.Warmth)*FreezingDeaths*10
+	plague := s.Sick * SickDeaths * 10 * traits.Frail / world.One
+	healed := int64(world.One)
+	if s.Knows(world.Medicine) {
+		plague, healed = plague*Nursed/world.One, Healed
+	}
 	if w.Grace.ShieldUntil > w.Day() {
-		want /= 2
+		want, plague = want/2, plague/2
 	}
 	dead := map[int64]bool{}
 	for i := range p.Persons {
 		n := &p.Persons[i]
 		age := traits.HumanAge(n.Age)
-		extra := want
+		extra, ill := want, plague
 		if age < 5 || age >= 60 {
-			extra = extra * 3 / 2
+			extra, ill = extra*3/2, ill*3/2
 		}
-		usual := mortality(age) * daily * traits.Pace(n.Age) / world.One
+		usual := mortality(age) * daily * traits.Pace(n.Age) / world.One * healed / world.One
 		if age >= 100 || n.Age >= race.MaxAge-1 {
 			usual = world.PerBillion
 		}
 		roll := r.Intn(world.PerBillion)
-		if roll >= usual+extra {
+		if roll >= usual+extra+ill {
 			continue
 		}
 		dead[n.ID] = true
 		p.Deaths++
-		if roll >= usual {
+		switch {
+		case roll >= usual+extra:
+			s.Taken++
+		case roll >= usual:
 			p.Starved++
 		}
 	}
@@ -176,16 +190,21 @@ func migrate(w *world.State) {
 		r.Intn(1000) >= ArrivalChance {
 		return
 	}
-	// Each family is two adults and two children. Ages are drawn in human years.
-	traits := s.Traits()
-	families := min(r.Between(1, 2+p.Total()/100), free/4)
+	came := Welcome(w, r, min(r.Between(1, 2+p.Total()/100), free/4))
+	w.Emit("FAMILIES_ARRIVED", map[string]int64{"people": came, "population": p.Total()})
+}
+
+// Welcome settles families from beyond the known world and returns how many people
+// came. Each is two adults and two children. Ages are drawn in human years.
+func Welcome(w *world.State, r *world.Rand, families int64) int64 {
+	traits := w.Settlement.Traits()
 	for range families {
 		adult := func() int { return traits.Adult + int(r.Between(5, 20))*(traits.Elder-traits.Adult)/45 }
 		child := func() int { return max(int(r.Between(1, 12))*traits.Adult/15, 1) }
 		w.Settle(r, adult(), adult(), []int{child(), child()})
 	}
-	p.Immigrants += families * 4
-	w.Emit("FAMILIES_ARRIVED", map[string]int64{"people": families * 4, "population": p.Total()})
+	w.Settlement.People.Immigrants += families * 4
+	return families * 4
 }
 
 // leave sends some families away, for hunger or for want of land.

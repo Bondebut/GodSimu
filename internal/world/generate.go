@@ -35,39 +35,68 @@ func noise(r *Rand, width, height, cell int) []int64 {
 	return out
 }
 
-// NewGlobe builds an empty land of cols x rows regions, without a god or a
-// settlement, on the first day of spring.
+// NewGlobe builds an empty land of cols x rows regions with borders but no shores,
+// without a god or a settlement, on the first day of spring.
 func NewGlobe(seed uint64, cols, rows int) (*Globe, error) {
 	if cols < 1 || rows < 1 || cols*rows > MaxRegions {
 		return nil, fmt.Errorf("a world has between 1 and %d regions", MaxRegions)
 	}
-	// Some landscapes have too few places to settle; draw again rather than fail.
+	g := &Globe{Rules: RulesVersion, Seed: seed, Cols: cols, Rows: rows, Regions: make([]*State, cols*rows)}
+	if err := g.raise(0, cols, Temperate, false); err != nil {
+		return nil, err
+	}
+	g.wire()
+	return g, nil
+}
+
+// NewWorld builds a world of up to three continents, each with shores of its own
+// and a climate of its own.
+func NewWorld(seed uint64, continents int) (*Globe, error) {
+	if continents < 1 || continents > MaxContinents {
+		return nil, fmt.Errorf("a world has between 1 and %d continents", MaxContinents)
+	}
+	cols := continents * ContinentCols
+	g := &Globe{Rules: RulesVersion, Seed: seed, Cols: cols, Rows: ContinentRows, Span: ContinentCols, Regions: make([]*State, cols*ContinentRows)}
+	for i := range continents {
+		if err := g.raise(i*ContinentCols, ContinentCols, Zone(i), true); err != nil {
+			return nil, err
+		}
+	}
+	g.wire()
+	return g, nil
+}
+
+// raise fills some columns of the map with land. Some landscapes have too few
+// places to settle, so it draws again rather than fail.
+func (g *Globe) raise(left, cols int, zone Zone, shores bool) error {
 	for attempt := range int64(200) {
-		g := &Globe{Rules: RulesVersion, Seed: seed, Cols: cols, Rows: rows}
-		land := shapeLand(NewRand(seed, StreamTerrain, attempt), cols, rows)
+		land := shapeLand(NewRand(g.Seed, StreamTerrain, int64(left)*1000+attempt), cols, g.Rows, zone)
+		if shores {
+			flood(NewRand(g.Seed, StreamCoast, int64(left)*1000+attempt), land, cols*MapSize)
+		}
 		good := 0
-		for i := range cols * rows {
-			w := &State{Index: i, Seed: seed, Width: MapSize, Height: MapSize}
+		for k := range cols * g.Rows {
+			col, row := k%cols, k/cols
+			i := row*g.Cols + left + col
+			w := &State{Index: i, Seed: g.Seed, Width: MapSize, Height: MapSize, Zone: zone}
 			if i > 0 {
-				w.Seed = NewRand(seed, StreamRegion, int64(i)).next()
+				w.Seed = NewRand(g.Seed, StreamRegion, int64(i)).next()
 			}
-			x, y := i%cols*MapSize, i/cols*MapSize
-			for row := range MapSize {
-				from := (y+row)*cols*MapSize + x
+			for y := range MapSize {
+				from := (row*MapSize+y)*cols*MapSize + col*MapSize
 				w.Tiles = append(w.Tiles, land[from:from+MapSize]...)
 			}
 			w.Climate = Climate{Temperature: 8 * One, Rain: One, Moisture: 600}
 			if _, _, w.Habitable = w.bestSite(race.Get(race.Human)); w.Habitable {
 				good++
 			}
-			g.Regions = append(g.Regions, w)
+			g.Regions[i] = w
 		}
-		if good*4 >= cols*rows*3 {
-			g.wire()
-			return g, nil
+		if good*4 >= cols*g.Rows*3 {
+			return nil
 		}
 	}
-	return nil, errors.New("no landscape for this seed can support its settlements")
+	return errors.New("no landscape for this seed can support its settlements")
 }
 
 // MaxRegions keeps a world within what one computer can run and save.
@@ -95,7 +124,7 @@ func (g *Globe) Enter(avatar Avatar, people race.ID) (*God, error) {
 	if err := avatar.Complete(); err != nil {
 		return nil, err
 	}
-	i := g.allot()
+	i := g.allot(people)
 	if i < 0 {
 		return nil, WorldFull
 	}
@@ -111,7 +140,7 @@ func (g *Globe) Enter(avatar Avatar, people race.ID) (*God, error) {
 
 // Again gives a god whose last town has died a new beginning elsewhere.
 func (g *Globe) Again(god *God, people race.ID) error {
-	i := g.allot()
+	i := g.allot(people)
 	if i < 0 {
 		return WorldFull
 	}
@@ -127,10 +156,15 @@ func (g *Globe) begin(god *God, i int, people race.ID) {
 	g.Regions[i].found(people)
 }
 
-// allot picks the region where a newcomer has the most room to grow without
-// being far from everyone else, or -1.
-func (g *Globe) allot() int {
+// Homely is what a climate that suits them counts for when people pick a region,
+// against being near to others.
+const Homely = 2
+
+// allot picks the region where a newcomer has the most room to grow, in a climate
+// that suits their people, without being far from everyone else, or -1.
+func (g *Globe) allot(people race.ID) int {
 	best, most := -1, 0
+	suits := race.Get(people).Suits
 	for i, w := range g.Regions {
 		if !g.Free(w) {
 			continue
@@ -147,22 +181,29 @@ func (g *Globe) allot() int {
 				near = min(near, g.Steps(i, k))
 			}
 		}
-		if score := 1 + room*3 + 2*(g.Cols+g.Rows-near); score > most {
+		score := 1 + room*3 + 2*(g.Cols+g.Rows-near)
+		if g.Continents() > 1 {
+			score += Homely*suits[w.Zone] + 2*room // there is a whole world to choose from
+		}
+		if score > most {
 			best, most = i, score
 		}
 	}
 	return best
 }
 
-// Steps is how many borders lie between two regions.
+// Steps is how many borders lie between two regions. A sea counts as SeaSteps.
 func (g *Globe) Steps(a, b int) int {
+	if g.Continent(a) != g.Continent(b) {
+		return SeaSteps
+	}
 	dx, dy := a%g.Cols-b%g.Cols, a/g.Cols-b/g.Cols
 	return max(dx, -dx) + max(dy, -dy)
 }
 
 // shapeLand draws the whole map at once, so that hills, woods and rivers carry on
 // across the borders between regions.
-func shapeLand(r *Rand, cols, rows int) []Tile {
+func shapeLand(r *Rand, cols, rows int, zone Zone) []Tile {
 	width, height := cols*MapSize, rows*MapSize
 	tiles := make([]Tile, width*height)
 	hills, hillsFine := noise(r, width, height, 16), noise(r, width, height, 8)
@@ -173,17 +214,7 @@ func shapeLand(r *Rand, cols, rows int) []Tile {
 		t := &tiles[i]
 		h := (hills[i]*2 + hillsFine[i]) / 3
 		m := (wet[i]*2 + wetFine[i]) / 3
-		switch {
-		case h > 680:
-			t.Biome = Mountain
-			t.SoilMax = 200
-		case m > 500:
-			t.Biome = Forest
-			t.SoilMax = 700 + soil[i]*300/One
-		default:
-			t.Biome = Grassland
-			t.SoilMax = 800 + soil[i]*400/One
-		}
+		t.Biome, t.SoilMax = ground(zone, h, m, soil[i])
 		t.Trees = t.TreeCap() * r.Between(600, 950) / One
 	}
 
@@ -195,12 +226,74 @@ func shapeLand(r *Rand, cols, rows int) []Tile {
 			x = Clamp(x+r.Between(-1, 1), left+2, left+MapSize-3)
 			at := y*width + int(x)
 			tiles[at], tiles[at+1] = Tile{Biome: Water}, Tile{Biome: Water}
+			if zone == South {
+				// Whatever the desert is like, the river banks are green.
+				for near := max(at-GreenBank, y*width); near <= min(at+1+GreenBank, (y+1)*width-1); near++ {
+					if t := &tiles[near]; t.Biome == Desert {
+						*t = Tile{Biome: Grassland, SoilMax: 1000 + soil[near]*300/One}
+						t.Trees = t.TreeCap() / 2
+					}
+				}
+			}
 		}
 	}
 	for i := range tiles {
 		tiles[i].Soil = tiles[i].SoilMax
 	}
 	return tiles
+}
+
+// GreenBank is how far from a river the desert gives way to grass, in tiles.
+const GreenBank = 6
+
+// ground is the kind of land and its fertility for a height, a wetness and a draw
+// of soil, each 0 to One.
+func ground(zone Zone, h, m, soil int64) (Biome, int64) {
+	switch zone {
+	case South:
+		switch {
+		case h > 680:
+			return Mountain, 200
+		case m > 560 && h < 420:
+			return Swamp, 750 + soil*250/One
+		case m > 520:
+			return Forest, 700 + soil*300/One
+		case m < 420:
+			return Desert, 150
+		}
+		return Grassland, 750 + soil*400/One
+	case North:
+		switch {
+		case h > 640:
+			return Mountain, 200
+		case m > 500:
+			return Forest, 700 + soil*250/One
+		case h > 470:
+			return Tundra, 450 + soil*250/One
+		}
+		return Grassland, 850 + soil*400/One
+	}
+	switch {
+	case h > 680:
+		return Mountain, 200
+	case m > 500:
+		return Forest, 700 + soil*300/One
+	}
+	return Grassland, 800 + soil*400/One
+}
+
+// flood draws the shores: the edges of the land sink into the sea, more in some
+// places than in others.
+func flood(r *Rand, tiles []Tile, width int) {
+	height := len(tiles) / width
+	bays := noise(r, width, height, 16)
+	for i := range tiles {
+		x, y := i%width, i/width
+		edge := min(x, y, width-1-x, height-1-y)
+		if int64(edge) < 2+bays[i]*12/One {
+			tiles[i] = Tile{Biome: Sea}
+		}
+	}
 }
 
 // bestSite looks for good open soil beside the river with woods and rock in
@@ -213,7 +306,7 @@ func (w *State) bestSite(r *race.Race) (bx, by int, ok bool) {
 			if w.At(x, y).Biome != Grassland {
 				continue
 			}
-			var open, openTiles, wood, rock int64
+			var open, openTiles, wood, rock, marsh, sea int64
 			river := false
 			for ty := y - reach; ty <= y+reach; ty++ {
 				for tx := x - reach; tx <= x+reach; tx++ {
@@ -225,11 +318,15 @@ func (w *State) bestSite(r *race.Race) (bx, by int, ok bool) {
 					switch t.Biome {
 					case Water:
 						river = river || d <= 3*One
-					case Grassland:
+					case Grassland, Tundra:
 						open += t.SoilMax
 						openTiles++
 					case Forest:
 						wood += One
+					case Swamp:
+						marsh++
+					case Sea:
+						sea++
 					case Mountain:
 						rock += One
 					}
@@ -239,7 +336,10 @@ func (w *State) bestSite(r *race.Race) (bx, by int, ok bool) {
 				continue
 			}
 			// Woods beyond 150 tiles and rock beyond 40 add nothing.
-			if score := open + r.LikesWoods*min(wood, 150*One) + r.LikesRock*min(rock, 40*One); score > best {
+			score := open + r.LikesWoods*min(wood, 150*One) + r.LikesRock*min(rock, 40*One)
+			// A shore is worth having, and swamps to those who can live off them.
+			score += min(sea, 10)*2*One + min(marsh, 60)*max(r.Fish-One, 0)
+			if score > best {
 				best, bx, by, ok = score, x, y, true
 			}
 		}
@@ -272,7 +372,7 @@ func (w *State) Clear(people race.ID) {
 	w.Grace = Grace{}
 	w.Fate = nil
 	w.Settlement = Settlement{Name: names[w.Index%len(names)], Founded: w.Day(), Race: people, X: x, Y: y, Tier: Outpost, Vein: w.Settlement.Vein}
-	w.Settlement.Council.Since = w.Day()
+	w.Settlement.Council.Since, w.Settlement.Politics.Since = w.Day(), w.Day()
 	w.Settlement.Farm.YieldGuess = 1200 * One
 	w.Settlement.People.Nutrition, w.Settlement.People.Warmth = 1_000_000, 1_000_000
 	w.At(x, y).Trees = 0
@@ -321,7 +421,7 @@ func (w *State) Settle(r *Rand, wifeAge, husbandAge int, children []int) {
 	}
 }
 
-// Stewards are the gods the world plays itself, in the order they arrive.
+// Stewards are the gods the world plays itself.
 var stewards = [...]struct {
 	avatar Avatar
 	people race.ID
@@ -331,6 +431,17 @@ var stewards = [...]struct {
 	{Avatar{Name: "Maelis", Kin: "human", Build: "tall", Symbol: "wave", Element: "water", Temper: "kind"}, race.Human},
 	{Avatar{Name: "Orveth", Kin: "beast", Sex: "neither", Build: "tall", Look: "dusk", Symbol: "flame", Element: "fire", Temper: "stern"}, race.Human},
 	{Avatar{Name: "Ithriel", Kin: "elf", Sex: "male", Look: "dawn", Symbol: "sun", Element: "fire", Temper: "kind"}, race.Elf},
+	{Avatar{Name: "Grashka", Kin: "beast", Build: "sturdy", Look: "bronze", Attire: "armour", Symbol: "flame", Element: "earth", Temper: "stern"}, race.Orc},
+	{Avatar{Name: "Ssathis", Kin: "beast", Sex: "male", Look: "dawn", Symbol: "wave", Element: "water", Temper: "wise"}, race.Lizardfolk},
+	{Avatar{Name: "Kizzara", Kin: "beast", Sex: "neither", Look: "dusk", Attire: "leaves", Symbol: "moon", Element: "nature", Temper: "kind"}, race.Insectoid},
+}
+
+// arrivals is the order they come in, by how many continents there are, so that
+// no continent stays empty for long.
+var arrivals = [MaxContinents][len(stewards)]int{
+	{0, 1, 2, 3, 4, 5, 6, 7},
+	{0, 5, 2, 6, 1, 7, 4, 3},
+	{0, 5, 1, 6, 2, 7, 4, 3},
 }
 
 // MaxStewards is how many gods the world can play itself.
@@ -347,14 +458,16 @@ func (g *Globe) Host() (*God, error) {
 	if n >= MaxStewards {
 		return nil, WorldFull
 	}
-	god, err := g.Enter(stewards[n].avatar, stewards[n].people)
+	next := stewards[arrivals[g.Continents()-1][n]]
+	god, err := g.Enter(next.avatar, next.people)
 	if err == nil {
 		god.Steward = true
 	}
 	return god, err
 }
 
-// The usual world has room for a handful of gods and the towns they send out.
+// A world of one continent has room for a handful of gods and the towns they send
+// out.
 const (
 	Cols = 4
 	Rows = 3

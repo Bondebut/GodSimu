@@ -17,7 +17,7 @@ func Produce(s *world.Settlement, job world.Job, labour int64) int64 {
 		b := &s.Buildings[i]
 		if r := &Recipes[b.Kind]; r.Job == job && r.Make > 0 {
 			slots := Blueprints[b.Kind].Slots * world.One / world.TicksPerDay
-			room[i] = min(slots, workFor(r, canMake(s, r, plan.Target[r.Out]), b.Efficiency()))
+			room[i] = min(slots, workFor(r, canMake(s, r, plan.Target[r.Out]), s.Yield(b)))
 			all += room[i]
 		}
 	}
@@ -32,12 +32,15 @@ func Produce(s *world.Settlement, job world.Job, labour int64) int64 {
 		b := &s.Buildings[i]
 		r := &Recipes[b.Kind]
 		// An earlier workshop may have taken what this one was counting on.
-		hands := min(room[i], room[i]*labour/all, workFor(r, canMake(s, r, plan.Target[r.Out]), b.Efficiency()))
-		made := hands * r.Make / r.Work * b.Efficiency() / world.One
+		hands := min(room[i], room[i]*labour/all, workFor(r, canMake(s, r, plan.Target[r.Out]), s.Yield(b)))
+		made := hands * r.Make / r.Work * s.Yield(b) / world.One
 		for good, n := range r.In {
 			s.Stock[good] = max(s.Stock[good]-(made*n+r.Make-1)/r.Make, 0)
 		}
 		s.Stock[r.Out] += made
+		if r.Out == world.Ore {
+			s.Dug += made
+		}
 		used += hands
 	}
 	return used
@@ -65,7 +68,7 @@ func workFor(r *Recipe, amount, efficiency int64) int64 {
 
 // WearTools uses up a day's worth of the tools in use.
 func WearTools(s *world.Settlement) {
-	worn := min(s.Stock[world.Tools], s.Workforce()) * ToolWear / world.One / world.DaysPerYear
+	worn := min(s.Stock[world.Tools], s.Workforce()) * wear(s) / world.One / world.DaysPerYear
 	s.Stock[world.Tools] -= worn
 	s.Market.Worn += worn
 }

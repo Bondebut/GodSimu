@@ -9,7 +9,7 @@ const One = 1000
 
 // RulesVersion changes whenever the rules or their numbers change. The same
 // seed only gives the same world under the same rules.
-const RulesVersion = 5
+const RulesVersion = 6
 
 // OldestRules is the oldest save that can go on under today's rules. What the rules
 // since then have added begins at zero there.
@@ -22,7 +22,21 @@ const (
 	Grassland
 	Forest
 	Mountain
+	Sea
+	Desert
+	Swamp
+	Tundra
+	BiomeCount
 )
+
+// Dry reports whether people can build on this kind of land.
+func (b Biome) Dry() bool { return b != Water && b != Sea && b != Mountain }
+
+// Arable reports whether anything can be grown on it.
+func (b Biome) Arable() bool { return b.Dry() && b != Desert }
+
+// Wild reports whether it is thick enough to need the work of clearing a wood.
+func (b Biome) Wild() bool { return b == Forest || b == Swamp }
 
 // Tile is 4 hectares of land.
 type Tile struct {
@@ -51,6 +65,10 @@ func (t *Tile) TreeCap() int64 {
 		return 300 * One
 	case Grassland:
 		return 120 * One
+	case Swamp:
+		return 400 * One
+	case Tundra:
+		return 80 * One
 	}
 	return 0
 }
@@ -64,6 +82,8 @@ type Climate struct {
 	DroughtUntil   int64 `json:"drought_until"`
 	InDrought      bool  `json:"in_drought"`
 	DroughtDeficit int64 `json:"drought_deficit"`
+	// BitterUntil is the day a bitter winter ends.
+	BitterUntil int64 `json:"bitter_until,omitempty"`
 }
 
 // Farm follows one year's crop from planning to harvest. Work is in
@@ -123,6 +143,20 @@ type Settlement struct {
 	Evolution  Evolution  `json:"evolution"`
 	Abroad     Abroad     `json:"abroad"`
 	Vein       bool       `json:"vein,omitempty"` // a rich seam has been found
+	// Dug is the ore taken out of the ground so far. The easy ore goes first.
+	Dug      int64    `json:"dug,omitempty"`
+	Lore     Lore     `json:"lore"`
+	Politics Politics `json:"politics"`
+	// Joy is how well people live beyond their needs, 0 to One.
+	Joy int64 `json:"joy,omitempty"`
+	// Sick is how far a plague has a hold on the town, 0 to One, and Immune the
+	// day until which those who came through it cannot catch another.
+	Sick   int64 `json:"sick,omitempty"`
+	Immune int64 `json:"immune,omitempty"`
+	// Taken is how many died of the last one.
+	Taken int64 `json:"taken,omitempty"`
+	// Spring is set where raw magic wells up from the ground.
+	Spring bool `json:"spring,omitempty"`
 }
 
 // Age is how many years the settlement has stood.
@@ -153,6 +187,8 @@ type State struct {
 	God  *God   `json:"-"`
 	Gods []*God `json:"-"`
 
+	// Zone is the climate of the continent the region lies on.
+	Zone Zone `json:"zone,omitempty"`
 	// Habitable land has a site good enough for a settlement.
 	Habitable bool `json:"habitable"`
 
@@ -236,7 +272,7 @@ func (w *State) EachInReach(visit func(i int, t *Tile, dist int64)) {
 func (w *State) ForestCover() int64 {
 	var trees, limit int64
 	w.EachInReach(func(_ int, t *Tile, _ int64) {
-		if t.Biome == Forest {
+		if t.Biome.Wild() {
 			trees += t.Trees
 			limit += t.TreeCap()
 		}

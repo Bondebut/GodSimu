@@ -1,11 +1,12 @@
-// Package fate brings what nobody decides: floods, blights, finds and signs in the
-// sky. A year's events are settled on its first day, so that a prophet can see
+// Package fate brings what nobody decides: disasters, plagues, finds, strangers at
+// the gate and signs in the sky. A year's events are settled on its first day, so that a prophet can see
 // them coming.
 package fate
 
 import (
 	"slices"
 
+	"github.com/Bondebut/GodSimu/internal/population"
 	"github.com/Bondebut/GodSimu/internal/religion"
 	"github.com/Bondebut/GodSimu/internal/trade"
 	"github.com/Bondebut/GodSimu/internal/world"
@@ -20,6 +21,19 @@ const (
 	BlightChance = 35
 	FindChance   = 15 // for a vein, and the same for ruins
 	SignChance   = 40 // an eclipse over the whole world
+	CometChance  = 25
+	StormChance  = 90 // on the coast
+	QuakeChance  = 20 // below mountains
+	FireChance   = 30
+	FireDrought  = 90 // added in a drought
+	// PlagueChance is for a town of PlaguePeople or more. A harbour lets in more
+	// than ships, and so do people without a roof.
+	PlagueChance  = 15
+	PlagueHarbour = 10
+	PlaguePeople  = 150
+	BitterChance  = 25 // twice that in the north
+	SpringChance  = 6
+	RefugeeChance = 30
 	// SeenChance is the chance that a town with a temple foresees an event.
 	SeenChance = 400
 	// CatchChance is the chance that a blight follows a trade road.
@@ -29,6 +43,20 @@ const (
 	Spared = 3
 	// SignDay is the day of the year an eclipse falls on.
 	SignDay = 45
+	// CometDay is the same for a comet, and CometPower what it lends every god.
+	CometDay   = 200
+	CometPower = 80 * world.One
+	// BitterDays is how long a bitter winter keeps its grip.
+	BitterDays = 70
+	// SickDays is the time a plague takes to lose most of its hold, and NursedDays
+	// the same where people know medicine. ImmuneYears is how long the town is
+	// then safe from the next.
+	SickDays    = 45
+	NursedDays  = 25
+	ImmuneYears = 8
+	// SunkChance is the chance that a storm takes a ship on its way to or from
+	// the coast it strikes.
+	SunkChance = 500
 	// BareWoods is the forest cover, in percent, below which people downstream
 	// blame whoever rules upstream.
 	BareWoods = 50
@@ -45,11 +73,15 @@ func Run(g *world.Globe) {
 	if day == SignDay && world.NewRand(g.Seed, world.StreamFate, -g.Tick).Intn(1000) < SignChance {
 		eclipse(g)
 	}
+	if day == CometDay && world.NewRand(g.Seed, world.StreamFate, -g.Tick).Intn(1000) < CometChance {
+		comet(g)
+	}
 	for _, w := range g.Regions {
 		if !w.Settled() {
 			w.Fate = nil
 			continue
 		}
+		sicken(g, w)
 		due := w.Fate
 		w.Fate = nil
 		for _, o := range due {
@@ -76,7 +108,7 @@ func Upstream(g *world.Globe, w *world.State) *world.State {
 func woods(w *world.State) int64 {
 	var trees, limit int64
 	for i := range w.Tiles {
-		if t := &w.Tiles[i]; t.Biome == world.Forest {
+		if t := &w.Tiles[i]; t.Biome.Wild() {
 			trees += t.Trees
 			limit += t.TreeCap()
 		}
@@ -100,15 +132,46 @@ func foresee(g *world.Globe, w *world.State) {
 	if !s.Vein && s.Has(world.Mine) > 0 {
 		chances[world.Vein] = FindChance
 	}
+	if w.Coast() {
+		chances[world.Storm] = StormChance
+	}
+	if peaks(w) {
+		chances[world.Quake] = QuakeChance
+	}
+	chances[world.Wildfire] = FireChance
+	if w.Climate.InDrought {
+		chances[world.Wildfire] += FireDrought
+	}
+	if s.People.Total() >= PlaguePeople && g.Day() >= s.Immune {
+		chances[world.Plague] = PlagueChance + PlagueHarbour*int64(min(s.Has(world.Harbour), 1)) +
+			max(s.People.Total()-s.Houses*world.BedsPerHouse, 0)*50/s.People.Total()
+	}
+	chances[world.Bitter] = BitterChance
+	if w.Zone == world.North {
+		chances[world.Bitter] *= 2
+	}
+	if !s.Spring {
+		chances[world.Wellspring] = SpringChance
+	}
+	chances[world.Refugees] = RefugeeChance
 	for k, chance := range chances {
 		roll, day, strength, seen := r.Intn(1000), r.Between(20, 80), r.Between(150, 400), r.Intn(1000) < SeenChance
 		if roll >= chance {
 			continue
 		}
 		o := world.Omen{Kind: world.OmenKind(k), Day: g.Day() + day, Strength: strength}
-		if o.Kind == world.Blight {
+		switch o.Kind {
+		case world.Blight:
 			o.Day += world.DaysPerSeason // it comes with the summer
 			o.Strength += 150
+		case world.Wildfire:
+			o.Day += world.DaysPerSeason
+		case world.Storm:
+			o.Day += 2 * world.DaysPerSeason
+		case world.Bitter:
+			o.Day = g.Day() + 3*world.DaysPerSeason
+		case world.Plague:
+			o.Strength *= 2
 		}
 		if prophet := s.People.Person(s.Religion.Leader); seen && prophet != nil && s.Has(world.Temple) > 0 {
 			o.Foretold = true
@@ -132,6 +195,7 @@ func befall(g *world.Globe, w *world.State, o world.Omen) {
 		spread(g, w, o)
 	case world.Vein:
 		s.Vein = true
+		s.Dug /= 2 // much of it lies near the surface
 		w.Emit("VEIN_FOUND", nil)
 	case world.Ruins:
 		// Old tools and older writings.
@@ -140,6 +204,27 @@ func befall(g *world.Globe, w *world.State, o world.Omen) {
 			god.Knowledge += 40 * world.One
 		}
 		w.Emit("RUINS_FOUND", map[string]int64{"tools": 20, "knowledge": 40})
+		decipher(w)
+	case world.Storm:
+		storm(g, w, o.Strength)
+	case world.Quake:
+		quake(w, o.Strength)
+	case world.Wildfire:
+		burn(w, o.Strength)
+	case world.Plague:
+		infect(w, o.Strength)
+	case world.Bitter:
+		w.Climate.BitterUntil = g.Day() + BitterDays
+		w.Emit("BITTER_WINTER", map[string]int64{"days": BitterDays})
+	case world.Wellspring:
+		s.Spring = true
+		w.Emit("WELLSPRING", nil)
+	case world.Refugees:
+		if s.Hungry || s.Council.Closed {
+			return
+		}
+		r := world.NewRand(w.Seed, world.StreamFate, o.Day)
+		w.Emit("REFUGEES", map[string]int64{"people": population.Welcome(w, r, r.Between(3, 7))})
 	}
 }
 
@@ -159,7 +244,7 @@ func flood(g *world.Globe, w *world.State, strength int64) {
 	limit := 1 + strength/100
 	var houses int64
 	w.EachInReach(func(i int, t *world.Tile, _ int64) {
-		if t.Biome == world.Water || t.Biome == world.Mountain || !riverside(w, i) {
+		if !t.Biome.Dry() || !riverside(w, i) {
 			return
 		}
 		t.Soil = min(t.Soil+60, t.SoilMax)
@@ -212,4 +297,12 @@ func eclipse(g *world.Globe) {
 		}
 	}
 	g.Tell("ECLIPSE", nil)
+}
+
+// comet lends every god a little of the power it trails.
+func comet(g *world.Globe) {
+	for _, god := range g.Gods {
+		god.Power = max(god.Power, min(god.Power+CometPower, god.MaxPower()))
+	}
+	g.Tell("COMET", map[string]int64{"power": CometPower / world.One})
 }

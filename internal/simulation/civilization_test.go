@@ -69,7 +69,15 @@ func TestPricesFollowSupply(t *testing.T) {
 		return s.Market.Price[world.Wood]
 	}
 	target := economy.Plan(s).Target[world.Wood]
-	w.Tick++ // not a market day
+	w.Tick++                    // not a market day
+	coins := func(each int64) { // so much for everyone
+		for i := range s.People.Households {
+			s.People.Households[i].Coins = 0
+		}
+		s.Market.Treasury = each * s.People.Total()
+		s.Market.CoinsIn, s.Market.CoinsOut = s.Market.Treasury, 0
+	}
+	coins(economy.PlentyFrom)
 	if got := price(target); got < 980 || got > 1020 {
 		t.Errorf("wood costs %d when supply meets demand, want its base price", got)
 	}
@@ -81,6 +89,10 @@ func TestPricesFollowSupply(t *testing.T) {
 	}
 	if got := price(target * 1000); got != 250 {
 		t.Errorf("wood costs %d in a glut, want the floor", got)
+	}
+	coins(economy.PlentyFrom + 50*world.One)
+	if got := price(target); got < 1980 || got > 2020 {
+		t.Errorf("wood costs %d where coins are plentiful, want about twice the base", got)
 	}
 }
 

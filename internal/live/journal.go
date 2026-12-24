@@ -78,7 +78,7 @@ func (l *World) record(p *player, wish Wish, refusal error) {
 	}
 	switch wish.Do {
 	case "create":
-		e.With = map[string]any{"seed": wish.Seed, "race": wish.Race, "others": wish.Others}
+		e.With = map[string]any{"seed": wish.Seed, "race": wish.Race, "others": wish.Others, "lands": wish.Lands}
 	case "enter":
 		e.With = map[string]any{"race": wish.Race}
 	case "cast":
@@ -89,6 +89,10 @@ func (l *World) record(p *player, wish Wish, refusal error) {
 		e.With = map[string]any{"faith": wish.Faith}
 	case "counsel":
 		e.With = map[string]any{"region": wish.Region, "policy": wish.Policy}
+	case "back":
+		e.With = map[string]any{"region": wish.Region, "bloc": wish.Bloc}
+	case "levy":
+		e.With = map[string]any{"region": wish.Region, "levy": wish.Levy}
 	case "decree":
 		e.With = map[string]any{"region": wish.Region, "zealous": wish.Zealous}
 	case "pace":

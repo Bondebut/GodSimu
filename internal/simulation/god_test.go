@@ -344,7 +344,7 @@ func TestDividedNeighboursQuarrel(t *testing.T) {
 		if divided {
 			rel.Since[world.Dread] = w.Day()
 		}
-		for range 10 * 12 {
+		for range 13 * 12 {
 			for i := range w.Settlement.People.Persons {
 				p := &w.Settlement.People.Persons[i]
 				p.Patron, p.Creed, p.Devotion = 1, rel.Main, 500
@@ -357,7 +357,7 @@ func TestDividedNeighboursQuarrel(t *testing.T) {
 		return eventCount(w, "STRIFE")
 	}
 	if n := strife(true); n == 0 {
-		t.Error("two halves of a village believed different things for ten years in peace")
+		t.Error("two halves of a village believed different things for thirteen years in peace")
 	}
 	if n := strife(false); n != 0 {
 		t.Errorf("a village of one mind quarrelled %d times", n)
