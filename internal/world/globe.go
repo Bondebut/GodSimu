@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -181,8 +182,10 @@ func Load(path string) (*Globe, error) {
 	}
 	g.Unread = g.Unread || g.Rules < 7
 	if g.Rules < 8 {
+		g.Annals.Told = map[string]bool{}
 		for _, w := range g.Regions {
 			w.recall()
+			maps.Copy(g.Annals.Told, w.Annals.Told)
 		}
 	}
 	g.Rules = RulesVersion
@@ -202,12 +205,37 @@ func (w *State) recall() {
 	}
 	s.Peak = s.People.Total()
 	w.Record(s.Founded, s.Name, "SETTLEMENT_FOUNDED", nil)
+	w.catchUp()
 	if !w.Settled() {
 		w.Ruins = append(w.Ruins, Ruin{
 			Name: s.Name, Race: s.Race, Founded: s.Founded, Fell: s.Fell,
 			Era: s.Lore.Era, Arts: s.Lore.Known, End: Dwindled, X: s.X, Y: s.Y,
 		})
 		w.Record(s.Fell, s.Name, "TOWN_FELL", map[string]int64{"years": (s.Fell - s.Founded) / DaysPerYear, "end": int64(Dwindled)})
+	}
+}
+
+// catchUp crosses off the firsts that the town must have had before its history was
+// begun.
+func (w *State) catchUp() {
+	s, a := &w.Settlement, &w.Annals
+	a.over("HARVEST", 0)
+	for _, b := range s.Buildings {
+		a.over("BUILDING_DONE", int64(b.Kind))
+	}
+	for p := range PowerCount {
+		a.over("MIRACLE", int64(p))
+	}
+	for t := Outpost; t <= s.Tier; t++ {
+		a.over("TIER_CHANGED", int64(t))
+	}
+	for e := Dawn; e <= s.Lore.Era; e++ {
+		a.over("ERA_BEGAN", int64(e))
+	}
+	for art, known := range s.Lore.Known {
+		if known {
+			a.over("DISCOVERY", int64(art))
+		}
 	}
 }
 

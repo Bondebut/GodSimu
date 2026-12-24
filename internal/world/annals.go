@@ -1,6 +1,9 @@
 package world
 
-import "slices"
+import (
+	"slices"
+	"strconv"
+)
 
 // Entry is one line in the history of a town or of the world.
 type Entry struct {
@@ -20,6 +23,9 @@ type Annals struct {
 	Entries []Entry `json:"entries,omitempty"`
 	// Written is how many lines there have ever been. The last one has that ID.
 	Written int64 `json:"written,omitempty"`
+	// Told are the firsts that are over, by kind and sort. What was reached before
+	// anyone kept a history counts too.
+	Told map[string]bool `json:"told,omitempty"`
 }
 
 // Pages is how many lines a history has room for. Once it is full, the oldest of
@@ -57,8 +63,14 @@ var firsts = map[string]string{
 // write adds a line if it is worth one.
 func (a *Annals) write(e Entry, weights map[string]int) {
 	weight := weights[e.Kind]
-	if weight == 0 || !a.fresh(&e) {
+	if weight == 0 || e.Kind == "TIER_CHANGED" && e.Payload["to"] < e.Payload["from"] {
+		return // nobody boasts of having been bigger
+	}
+	if key, once := firsts[e.Kind]; once && a.over(e.Kind, e.Payload[key]) {
 		return
+	}
+	if e.Kind == "SETTLEMENT_FOUNDED" {
+		a.Told = nil // a new town has everything before it
 	}
 	if len(a.Entries) >= Pages {
 		drop := 0
@@ -77,24 +89,17 @@ func (a *Annals) write(e Entry, weights map[string]int) {
 	a.Entries = append(a.Entries, e)
 }
 
-// fresh reports whether something is new to the town that stands now.
-func (a *Annals) fresh(e *Entry) bool {
-	key, once := firsts[e.Kind]
-	if !once {
+// over marks a first as past, and reports whether it was already.
+func (a *Annals) over(kind string, sort int64) bool {
+	key := kind + " " + strconv.FormatInt(sort, 10)
+	if a.Told[key] {
 		return true
 	}
-	if e.Kind == "TIER_CHANGED" && e.Payload["to"] < e.Payload["from"] {
-		return false // nobody boasts of having been bigger
+	if a.Told == nil {
+		a.Told = map[string]bool{}
 	}
-	for i := len(a.Entries) - 1; i >= 0; i-- {
-		switch old := &a.Entries[i]; {
-		case old.Kind == e.Kind && old.Payload[key] == e.Payload[key]:
-			return false
-		case old.Kind == "SETTLEMENT_FOUNDED":
-			return true
-		}
-	}
-	return true
+	a.Told[key] = true
+	return false
 }
 
 // After lists the lines written since the one with a given ID.

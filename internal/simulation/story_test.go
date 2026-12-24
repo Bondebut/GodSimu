@@ -358,6 +358,7 @@ func TestHistoryKeepsWhatMatters(t *testing.T) {
 		}
 	}
 	w.Emit("FAMILIES_ARRIVED", nil)
+	w.Emit("HARVEST", nil) // the first is forgotten by now, but it was not this one
 	var founded, harvests, floods, schisms int
 	for i, e := range w.Annals.Entries {
 		switch e.Kind {
@@ -376,7 +377,7 @@ func TestHistoryKeepsWhatMatters(t *testing.T) {
 			t.Fatal("history is out of order")
 		}
 	}
-	if len(w.Annals.Entries) != world.Pages || founded != 1 || schisms != 4*world.Pages/20 || harvests > 1 || floods == 0 {
+	if len(w.Annals.Entries) != world.Pages || founded != 1 || schisms != 4*world.Pages/20 || harvests > 0 || floods == 0 {
 		t.Errorf("%d lines: %d foundings, %d harvests, %d floods, %d schisms", len(w.Annals.Entries), founded, harvests, floods, schisms)
 	}
 	if new := w.Annals.After(w.Annals.Written - 2); len(new) != 2 {
@@ -480,33 +481,44 @@ func TestRuinsTeachWhatTheirPeopleKnew(t *testing.T) {
 	}
 }
 
-// TestSomeColoniesFail lets every kind of trouble loose on young towns, and checks
-// that a god's first town never gives up.
-func TestSomeColoniesFail(t *testing.T) {
+// TestStarvingColoniesGiveUp takes the food from a young colony month after month,
+// and from the town it came from.
+func TestStarvingColoniesGiveUp(t *testing.T) {
 	t.Parallel()
-	founded, fell := 0, 0
-	for seed := uint64(1); seed <= 2; seed++ {
-		g := newLands(t, seed, 8)
-		for range 45 {
-			runGlobe(t, g, world.DaysPerYear)
-			for _, e := range g.DrainEvents() {
-				switch e.Type {
-				case "COLONY":
-					founded++
-				case "TOWN_FELL":
-					fell++
-				}
-			}
-			for _, god := range g.Gods {
-				if !g.Regions[god.Seat].Settled() {
-					t.Fatalf("the first town of god %d was given up", god.ID)
-				}
-			}
+	g := newGlobe(t, 2, 1)
+	for range 45 {
+		if len(g.Realm(1)) > 1 {
+			break
+		}
+		runGlobe(t, g, world.DaysPerYear)
+	}
+	if len(g.Realm(1)) < 2 {
+		t.Fatal("nobody left home in 45 years")
+	}
+	home, colony := seat(g, 1), g.Realm(1)[0]
+	if colony == home {
+		colony = g.Realm(1)[1]
+	}
+	name := colony.Settlement.Name
+	g.DrainEvents()
+	for range 4 * world.MonthsPerYear {
+		home.Settlement.Stock[world.Food], colony.Settlement.Stock[world.Food] = 0, 0
+		runGlobe(t, g, world.DaysPerMonth)
+	}
+	if colony.Settled() || eventCount(colony, "TOWN_FELL") != 1 {
+		t.Errorf("%d people hold on in %s", colony.Settlement.People.Total(), name)
+	}
+	if !home.Settled() {
+		t.Error("a god's first town was given up")
+	}
+	told := 0
+	for _, e := range g.Annals.Entries {
+		if e.Kind == "TOWN_FELL" && e.Name == name && e.Region == colony.Index+1 {
+			told++
 		}
 	}
-	t.Logf("%d of %d colonies failed", fell, founded)
-	if fell == 0 || fell*2 > founded {
-		t.Errorf("%d of %d colonies failed", fell, founded)
+	if told != 1 {
+		t.Errorf("the world remembers the end of %s %d times", name, told)
 	}
 }
 
@@ -584,4 +596,11 @@ func TestAWorldBeforeHistoryGetsOne(t *testing.T) {
 		}
 	}
 	runGlobe(t, old, 2*world.DaysPerYear)
+	for _, w := range old.Regions {
+		for _, e := range w.Annals.Entries {
+			if e.Kind == "HARVEST" || e.Kind == "MIRACLE" {
+				t.Errorf("after eight years %s boasts of its first %s", w.Settlement.Name, e.Kind)
+			}
+		}
+	}
 }
