@@ -1,0 +1,126 @@
+extends Node2D
+## Draws what is not part of the land: holy ground, the area being aimed at,
+## rain, and the god appearing when a miracle happens.
+
+const Avatar := preload("res://avatar.gd")
+const SHRINE := preload("res://art/shrine.svg")
+const APPEAR := 3.0 # seconds
+
+@onready var world: Node2D = $"../World"
+
+var avatar := {}
+var sites: Array = []
+var raining := false
+var shielded := false
+var aim_radius := 0.0 # milli-tiles, 0 when not aiming
+var aim_tile := -1
+var centre := Vector2i.ZERO
+var reach := 0.0
+var shows: Array[Dictionary] = [] # {tile, power, age}
+var clock := 0.0
+
+
+func _process(delta: float) -> void:
+	clock += delta
+	for show in shows:
+		show.age += delta
+	shows = shows.filter(func(s): return s.age < APPEAR)
+	if raining or aim_radius > 0 or not shows.is_empty():
+		queue_redraw()
+
+
+func setup(scene: Dictionary) -> void:
+	avatar = scene.avatar
+	centre = Vector2i(int(scene.centre_x), int(scene.centre_y))
+	reach = scene.reach
+	shows.clear()
+
+
+func show_frame(frame: Dictionary) -> void:
+	sites = frame.faith.get("sites", [])
+	var lasting: Dictionary = frame.god.get("lasting", {})
+	raining = lasting.has("rain")
+	shielded = lasting.has("shield")
+	queue_redraw()
+
+
+func appear(tile: int, power: String) -> void:
+	shows = [{"tile": tile, "power": power, "age": 0.0}]
+
+
+func aim(radius: float) -> void:
+	aim_radius = radius
+	aim_tile = -1
+	queue_redraw()
+
+
+## The same estimate of distance as the simulation, in milli-tiles.
+static func distance(a: Vector2i, b: Vector2i) -> int:
+	var d := (a - b).abs()
+	return maxi(d.x, d.y) * 1000 + mini(d.x, d.y) * 400
+
+
+func in_reach(tile: int) -> bool:
+	return tile >= 0 and distance(centre, _at(tile)) <= reach
+
+
+func _at(tile: int) -> Vector2i:
+	return Vector2i(tile % world.width, tile / world.width)
+
+
+func _draw() -> void:
+	if world.width == 0:
+		return
+	for site in sites:
+		if world.looks[int(site)] < world.BUILDING_LOOK:
+			draw_texture(SHRINE, world.tile_position(int(site)) - Vector2(31, 42))
+	if shielded:
+		var middle: Vector2 = world.tile_position(centre.y * world.width + centre.x)
+		draw_set_transform(middle, 0, Vector2(1, 0.5))
+		draw_circle(Vector2.ZERO, 210, Color(0.6, 0.8, 1, 0.1))
+		draw_arc(Vector2.ZERO, 210, 0, TAU, 64, Color(0.75, 0.88, 1, 0.7), 3, true)
+		draw_set_transform(Vector2.ZERO)
+	if aim_radius > 0:
+		_draw_aim()
+	if raining:
+		_draw_rain()
+	for show in shows:
+		_draw_show(show)
+
+
+func _draw_aim() -> void:
+	for tile in world.looks.size():
+		var here := _at(tile)
+		var near := distance(centre, here)
+		if near > reach:
+			continue
+		var color := Color(1, 1, 1, 0.05)
+		if in_reach(aim_tile) and distance(_at(aim_tile), here) <= aim_radius:
+			color = Color(1, 0.85, 0.35, 0.55)
+		var at: Vector2 = world.tile_position(tile)
+		draw_colored_polygon([at + Vector2(0, -16), at + Vector2(32, 0), at + Vector2(0, 16), at + Vector2(-32, 0)], color)
+
+
+func _draw_rain() -> void:
+	var middle: Vector2 = world.tile_position(centre.y * world.width + centre.x)
+	for i in 260:
+		var seed := hash(i)
+		var fall := fposmod(clock * 1.6 + (seed & 1023) / 1024.0, 1.0)
+		var spot := Vector2((seed >> 10 & 1023) - 512, ((seed >> 20 & 511) - 256))
+		var from := middle + spot + Vector2(20, -160) * (1 - fall)
+		draw_line(from, from + Vector2(-3, 22), Color(0.72, 0.85, 1, 0.55 * sin(fall * PI)), 1.5)
+
+
+func _draw_show(show: Dictionary) -> void:
+	var at: Vector2 = world.tile_position(int(show.tile))
+	var t: float = show.age / APPEAR
+	var alpha := clampf(minf(show.age / 0.4, (APPEAR - show.age) / 0.8), 0, 1)
+	var color: Color = Color("ff6a4a") if show.power == "wrath" else Avatar.AURA[avatar.element]
+	draw_set_transform(at, 0, Vector2(1, 0.5))
+	for k in 3:
+		var ring := fposmod(t * 2 + k / 3.0, 1.0)
+		draw_arc(Vector2.ZERO, 20 + ring * 150, 0, TAU, 48, Color(color, (1 - ring) * alpha), 5, true)
+	draw_set_transform(Vector2.ZERO)
+	var scale := 0.9
+	var corner := at - Vector2(Avatar.SIZE.x / 2, Avatar.SIZE.y + 30 + 6 * sin(clock * 2)) * scale
+	Avatar.paint(self, avatar, corner, scale, alpha)

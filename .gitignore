@@ -2,3 +2,4 @@
 *.exe
 /viewer/.godot/
 /viewer/build/
+/eon-world.json*

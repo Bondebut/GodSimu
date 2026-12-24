@@ -44,6 +44,7 @@ const BUILDINGS: Array[Texture2D] = [
 	null, preload("res://art/sawmill.svg"), preload("res://art/quarry.svg"), preload("res://art/granary.svg"),
 	preload("res://art/market.svg"), preload("res://art/mine.svg"), preload("res://art/kiln.svg"),
 	preload("res://art/smelter.svg"), preload("res://art/smithy.svg"), preload("res://art/town_hall.svg"),
+	preload("res://art/temple.svg"),
 ]
 const BUILDING_LOOK := 10000
 const PEAK := preload("res://art/peak.svg")
@@ -54,12 +55,15 @@ var biomes: Array = []
 var looks := PackedInt32Array()
 var month := 0
 var drought := false
+var centre := 0
+var stale := true
 
 
 func setup(replay: Dictionary) -> void:
 	width = int(replay.width)
 	height = int(replay.height)
 	biomes = replay.biomes
+	centre = int(replay.centre_y) * width + int(replay.centre_x)
 	looks.resize(width * height)
 	looks.fill(0)
 
@@ -68,12 +72,15 @@ func setup(replay: Dictionary) -> void:
 func apply(changes: Array) -> void:
 	for i in range(0, changes.size(), 2):
 		looks[int(changes[i])] = int(changes[i + 1])
+		stale = true
 
 
 func show_month(new_month: int, in_drought: bool) -> void:
+	if stale or month != new_month or drought != in_drought:
+		queue_redraw()
+	stale = false
 	month = new_month
 	drought = in_drought
-	queue_redraw()
 
 
 func tile_position(index: int) -> Vector2:
@@ -82,11 +89,16 @@ func tile_position(index: int) -> Vector2:
 	return Vector2(x - y, x + y) * HALF
 
 
+## The tile under a point of the map, or -1.
+func tile_at(at: Vector2) -> int:
+	var spot := at / HALF
+	var x := floori((spot.x + spot.y) / 2 + 0.5)
+	var y := floori((spot.y - spot.x) / 2 + 0.5)
+	return y * width + x if x >= 0 and y >= 0 and x < width and y < height else -1
+
+
 func village_position() -> Vector2:
-	for i in looks.size():
-		if looks[i] >= 100 and looks[i] < BUILDING_LOOK:
-			return tile_position(i)
-	return tile_position(looks.size() / 2 + width / 2)
+	return tile_position(centre)
 
 
 func _draw() -> void:
