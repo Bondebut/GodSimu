@@ -329,7 +329,7 @@ static func history(line: Dictionary, scene: Dictionary, of_world: bool) -> Stri
 	if of_world and line.k in ["TIER_CHANGED", "ERA_BEGAN"]:
 		return "%sเป็นแห่งแรกของโลก" % _tell(event, scene)
 	if of_world and line.k == "DISCOVERY":
-		return "ค้นพบวิชา%sเป็นแห่งแรกของโลก" % ARTS[int(p.art)][0]
+		return ("ฟื้นวิชา%sจากซากเมืองเป็นแห่งแรกของโลก" if p.heard == 2 else "ค้นพบวิชา%sเป็นแห่งแรกของโลก") % ARTS[int(p.art)][0]
 	return _tell(event, scene)
 
 
@@ -349,7 +349,7 @@ static func _tell(event: Dictionary, scene: Dictionary) -> String:
 	var gods: Array = event.get("gods", []).map(func(id): return god(id, scene))
 	match event.event_type:
 		"SETTLEMENT_FOUNDED": return "ก่อตั้ง %s มีคน %d คน" % [who, p.population]
-		"TOWN_FELL": return "%s ร้างลงหลังตั้งมา %d ปี %s" % [who, p.years, ENDS[END_BY_NUMBER[int(p.end)]]]
+		"TOWN_FELL": return "%s ร้างลง%s %s" % [who, "หลังตั้งมา %d ปี" % p.years if p.years > 0 else "ในปีแรก", ENDS[END_BY_NUMBER[int(p.end)]]]
 		"HARVEST": return "เก็บเกี่ยวอาหาร %s หน่วย จาก %d แปลง" % [number(p.food), p.fields]
 		"DROUGHT_STARTED": return "เกิดภัยแล้ง ฝนหาย %d%%" % p.rain_lost_percent
 		"DROUGHT_ENDED": return "ภัยแล้งสิ้นสุด"
@@ -426,7 +426,7 @@ static func _tell(event: Dictionary, scene: Dictionary) -> String:
 		"BITTER_WINTER": return "หนาวจัดผิดปกติ จะอยู่ราว %d วัน" % p.days
 		"WELLSPRING": return "พบบ่อเวทมนตร์ผุดขึ้นใกล้เมือง"
 		"REFUGEES": return "ผู้ลี้ภัย %d คนมาขออาศัย และเมืองรับไว้" % p.people
-		"DISCOVERY": return "%s%s (%s)" % ["เรียนรู้จากเมืองอื่น: " if p.heard > 0 else "ค้นพบ", ARTS[int(p.art)][0], ARTS[int(p.art)][1]]
+		"DISCOVERY": return "%s%s (%s)" % [["ค้นพบ", "เรียนรู้จากเมืองอื่น: ", "เรียนรู้จากซากเมือง: "][int(p.heard)], ARTS[int(p.art)][0], ARTS[int(p.art)][1]]
 		"ERA_BEGAN": return "เข้าสู่%s" % ERAS[ERA_BY_NUMBER[int(p.era)]]
 		"GOVERNMENT_CHANGED":
 			var text: String = "%s%s เปลี่ยนการปกครองเป็น%s" % [BLOCS[BLOC_BY_NUMBER[int(p.to)]][0], "ยึดอำนาจ" if p.forced > 0 else "ขึ้นครองเมือง", BLOCS[BLOC_BY_NUMBER[int(p.to)]][1]]

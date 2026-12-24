@@ -124,9 +124,6 @@ func (g *Globe) Chronicle() {
 	}
 	for i, w := range g.Regions {
 		for _, e := range w.Annals.After(g.Read[i]) {
-			if e.Kind == "DISCOVERY" && e.Payload["heard"] > 0 {
-				continue // someone else thought of it first
-			}
 			e.Region = i + 1
 			g.Annals.write(e, renown)
 		}

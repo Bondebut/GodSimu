@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Bondebut/GodSimu/internal/figures"
+	"github.com/Bondebut/GodSimu/internal/learning"
 	"github.com/Bondebut/GodSimu/internal/population"
 	"github.com/Bondebut/GodSimu/internal/wildlife"
 	"github.com/Bondebut/GodSimu/internal/world"
@@ -385,6 +386,27 @@ func TestHistoryKeepsWhatMatters(t *testing.T) {
 	}
 }
 
+// TestTheWorldRemembersWhoWasFirst has two towns come by the same art, each in its
+// own way.
+func TestTheWorldRemembersWhoWasFirst(t *testing.T) {
+	t.Parallel()
+	g := newGlobe(t, 2, 4)
+	first, second := g.Regions[g.God(2).Seat], g.Regions[g.God(1).Seat]
+	learning.Teach(first, world.Masonry, learning.Deciphered)
+	g.Chronicle()
+	learning.Teach(second, world.Masonry, learning.HeardOf)
+	g.Chronicle()
+	var by []int
+	for _, e := range g.Annals.Entries {
+		if e.Kind == "DISCOVERY" {
+			by = append(by, e.Region-1)
+		}
+	}
+	if len(by) != 1 || by[0] != first.Index {
+		t.Errorf("the world remembers discoveries in regions %v, want %d", by, first.Index)
+	}
+}
+
 // TestAFallenTownIsFoundAgain follows a town to its end, and then the next one in
 // its place until they dig up the first.
 func TestAFallenTownIsFoundAgain(t *testing.T) {
@@ -470,6 +492,9 @@ func TestRuinsTeachWhatTheirPeopleKnew(t *testing.T) {
 	}
 	if !s.Knows(world.Masonry) || s.Knows(world.Machinery) || !s.Lore.Heard[world.Machinery] {
 		t.Errorf("they learnt %v and heard of %v", s.Lore.Known, s.Lore.Heard)
+	}
+	if last(t, w, "DISCOVERY")["heard"] != learning.Deciphered {
+		t.Error("nobody says that they read it in the ruins")
 	}
 	if s.Stock[world.Tools] <= tools {
 		t.Error("they came home with empty hands")
@@ -561,6 +586,7 @@ func TestAWorldBeforeHistoryGetsOne(t *testing.T) {
 	g := newGlobe(t, 3, 3)
 	runGlobe(t, g, 6*world.DaysPerYear)
 	path := filepath.Join(t.TempDir(), "old.json")
+	g.God(1).Left = &world.Standing{Towns: 1}
 	var save map[string]any
 	if err := json.Unmarshal([]byte(mustJSON(t, g)), &save); err != nil {
 		t.Fatal(err)
@@ -594,6 +620,9 @@ func TestAWorldBeforeHistoryGetsOne(t *testing.T) {
 		if w.Settled() && (len(w.Annals.Entries) != 1 || w.Annals.Entries[0].Day != w.Settlement.Founded) {
 			t.Errorf("the history of %s begins with %+v", w.Settlement.Name, w.Annals.Entries)
 		}
+	}
+	if god := old.God(1); god.Left.Herds == 0 || god.Left.Herds != old.Standing(god).Herds {
+		t.Errorf("the god left %d animals behind and finds %d", god.Left.Herds, old.Standing(god).Herds)
 	}
 	runGlobe(t, old, 2*world.DaysPerYear)
 	for _, w := range old.Regions {

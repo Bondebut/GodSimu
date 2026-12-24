@@ -95,6 +95,6 @@ func decipher(w *world.State, ruin *world.Ruin) {
 		}
 	}
 	if pick >= 0 {
-		learning.Teach(w, pick)
+		learning.Teach(w, pick, learning.Deciphered)
 	}
 }

@@ -31,6 +31,13 @@ const (
 	KingdomArts = 3
 )
 
+// How people came by an art.
+const (
+	WorkedOut  int64 = iota // by themselves
+	HeardOf                 // others knew it first
+	Deciphered              // from what a fallen town left behind
+)
+
 // Lesson is what an art grows out of.
 type Lesson struct {
 	// Needs is the experience it takes in each practice, in years of one person's
@@ -153,9 +160,12 @@ func discover(w *world.State) {
 		if w.Settlement.Knows(a) || Progress(w, a) < world.One {
 			continue
 		}
-		alone := !w.Settlement.Lore.Heard[a]
-		Teach(w, a)
-		if alone {
+		how := WorkedOut
+		if w.Settlement.Lore.Heard[a] {
+			how = HeardOf
+		}
+		Teach(w, a, how)
+		if how == WorkedOut {
 			figures.Rise(w, world.Inventor, Invented, func(n *world.Person) bool {
 				return n.Job != world.NoJob && Lessons[a].Needs[practised[n.Job]] > 0
 			})
@@ -164,15 +174,10 @@ func discover(w *world.State) {
 	}
 }
 
-// Teach makes an art known and tells of it.
-func Teach(w *world.State, a world.Art) {
-	l := &w.Settlement.Lore
-	heard := int64(0)
-	if l.Heard[a] {
-		heard = 1
-	}
-	l.Known[a] = true
-	w.Emit("DISCOVERY", map[string]int64{"art": int64(a), "heard": heard})
+// Teach makes an art known and tells how people came by it.
+func Teach(w *world.State, a world.Art, how int64) {
+	w.Settlement.Lore.Known[a] = true
+	w.Emit("DISCOVERY", map[string]int64{"art": int64(a), "heard": how})
 }
 
 // advance sees whether a new era has begun. An era once reached is not lost.

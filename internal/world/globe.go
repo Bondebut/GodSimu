@@ -187,6 +187,11 @@ func Load(path string) (*Globe, error) {
 			w.recall()
 			maps.Copy(g.Annals.Told, w.Annals.Told)
 		}
+		for _, god := range g.Gods {
+			if god.Left != nil {
+				god.Left.Herds = g.Standing(god).Herds // nobody had counted them
+			}
+		}
 	}
 	g.Rules = RulesVersion
 	g.wire()
