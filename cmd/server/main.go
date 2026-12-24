@@ -13,12 +13,13 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"syscall"
 
 	"github.com/Bondebut/GodSimu/internal/live"
 )
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM) // Windows sends the latter when the window is closed
 	defer stop()
 	if err := run(ctx, os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, "server:", err)
@@ -55,7 +56,7 @@ func run(ctx context.Context, args []string) error {
 			cancel(err)
 		}
 	}()
-	fmt.Printf("EON is running on port %d, saving to %s. Open the viewer to play, press Ctrl+C to stop.\n", *port, *path)
+	fmt.Printf("EON %s is running on port %d, saving to %s. Open the viewer to play, press Ctrl+C to stop.\n", live.Release, *port, *path)
 	if *lan {
 		fmt.Printf("Players on this network can join with the code %s at:\n", code)
 		for _, ip := range addresses() {

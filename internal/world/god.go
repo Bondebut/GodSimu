@@ -123,6 +123,8 @@ type God struct {
 	Since   int64 `json:"since"` // day of arrival
 	// Away is the day the player left, plus one. Zero while they are here.
 	Away int64 `json:"away,omitempty"`
+	// Left is how the god stood on that day.
+	Left *Standing `json:"left,omitempty"`
 	// Bold is set once the god has turned on another, and ends the protection
 	// given to newcomers.
 	Bold bool `json:"bold,omitempty"`
@@ -140,6 +142,24 @@ type God struct {
 	Miracles   int64            `json:"miracles"`
 	Answered   int64            `json:"answered"`
 	Unanswered int64            `json:"unanswered"`
+}
+
+// Standing sums up a god's realm on one day, in whole units.
+type Standing struct {
+	Towns      int   `json:"towns"`
+	People     int64 `json:"people"`
+	Faith      int64 `json:"faith"`
+	Reputation int64 `json:"reputation"`
+}
+
+// Standing is how the god does today.
+func (g *Globe) Standing(god *God) Standing {
+	out := Standing{Faith: god.Faith / One, Reputation: god.Reputation}
+	for _, w := range g.Realm(god.ID) {
+		out.Towns++
+		out.People += w.Settlement.People.Total()
+	}
+	return out
 }
 
 // MaxPower is how much power the god can hold. It grows with influence.

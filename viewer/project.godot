@@ -2,7 +2,9 @@ config_version=5
 
 [application]
 
+; The name decides where players' keys are kept, so it stays.
 config/name="EON World Viewer"
+config/version="0.5.0"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 
@@ -12,6 +14,7 @@ window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+window/handheld/orientation=4
 
 [rendering]
 

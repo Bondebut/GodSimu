@@ -147,9 +147,13 @@ func TestFamiliesCarryOn(t *testing.T) {
 	if sameTrade*2 < grown {
 		t.Errorf("only %d of %d working children follow their father", sameTrade, grown)
 	}
+	// A workshop with full stores rests for a while, so look at a whole year.
 	worked := map[world.Job]bool{}
-	for i := range p.Persons {
-		worked[p.Persons[i].Job] = true
+	for range world.MonthsPerYear {
+		runTicks(t, w, world.DaysPerMonth*world.TicksPerDay)
+		for i := range p.Persons {
+			worked[p.Persons[i].Job] = true
+		}
 	}
 	for job := world.NoJob; job < world.JobCount; job++ {
 		if !worked[job] {

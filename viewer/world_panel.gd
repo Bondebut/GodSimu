@@ -35,12 +35,17 @@ func _ready() -> void:
 	row.add_child(map)
 	var side := Ui.column(10)
 	side.custom_minimum_size.x = 350
-	for part in [title, facts, sways, trade]:
-		side.add_child(part)
-	var gap := Control.new()
-	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	side.add_child(gap)
-	side.add_child(Ui.label("สีพื้น: ผู้ปกครอง · ลายเฉียง: ผู้ที่คนเชื่อฟังจริง\nเส้นประ: กองคาราวาน · จุดแดง: กำลังขาดอาหาร", 13))
+	side.add_child(title)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var news := Ui.column(10)
+	news.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(news)
+	side.add_child(scroll)
+	for part in [facts, sways, trade]:
+		news.add_child(part)
+	news.add_child(Ui.label("สีพื้น: ผู้ปกครอง · ลายเฉียง: ผู้ที่คนเชื่อฟังจริง\nเส้นประ: กองคาราวาน · จุดแดง: กำลังขาดอาหาร", 13))
 	var buttons := Ui.row(10)
 	buttons.add_child(look)
 	buttons.add_child(Ui.button("ปิดแผนที่", func(): closed.emit()))

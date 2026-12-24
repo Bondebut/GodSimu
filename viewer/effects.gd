@@ -59,10 +59,10 @@ static func distance(a: Vector2i, b: Vector2i) -> int:
 
 
 func in_reach(tile: int) -> bool:
-	return tile >= 0 and distance(centre, _at(tile)) <= reach
+	return tile >= 0 and distance(centre, spot(tile)) <= reach
 
 
-func _at(tile: int) -> Vector2i:
+func spot(tile: int) -> Vector2i:
 	return Vector2i(tile % world.width, tile / world.width)
 
 
@@ -88,12 +88,12 @@ func _draw() -> void:
 
 func _draw_aim() -> void:
 	for tile in world.looks.size():
-		var here := _at(tile)
+		var here := spot(tile)
 		var near := distance(centre, here)
 		if near > reach:
 			continue
 		var color := Color(1, 1, 1, 0.05)
-		if in_reach(aim_tile) and distance(_at(aim_tile), here) <= aim_radius:
+		if in_reach(aim_tile) and distance(spot(aim_tile), here) <= aim_radius:
 			color = Color(1, 0.85, 0.35, 0.55)
 		var at: Vector2 = world.tile_position(tile)
 		draw_colored_polygon([at + Vector2(0, -16), at + Vector2(32, 0), at + Vector2(0, 16), at + Vector2(-32, 0)], color)
@@ -104,8 +104,8 @@ func _draw_rain() -> void:
 	for i in 260:
 		var seed := hash(i)
 		var fall := fposmod(clock * 1.6 + (seed & 1023) / 1024.0, 1.0)
-		var spot := Vector2((seed >> 10 & 1023) - 512, ((seed >> 20 & 511) - 256))
-		var from := middle + spot + Vector2(20, -160) * (1 - fall)
+		var drop := Vector2((seed >> 10 & 1023) - 512, ((seed >> 20 & 511) - 256))
+		var from := middle + drop + Vector2(20, -160) * (1 - fall)
 		draw_line(from, from + Vector2(-3, 22), Color(0.72, 0.85, 1, 0.55 * sin(fall * PI)), 1.5)
 
 

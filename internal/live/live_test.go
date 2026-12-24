@@ -246,7 +246,7 @@ func TestTwoPlayersShareAWorld(t *testing.T) {
 	mira.say(Wish{Do: "pace", Pace: 5})
 	for {
 		mira.until("frame")
-		if data := mira.lines.Text(); strings.Contains(data, hash(join("toma").Key)) || strings.Contains(data, hash(join("mira").Key)) {
+		if data := mira.lines.Text(); strings.Contains(data, Hash(join("toma").Key)) || strings.Contains(data, Hash(join("mira").Key)) {
 			t.Fatal("a key was sent out")
 		}
 		var r Reply

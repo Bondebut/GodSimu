@@ -335,6 +335,46 @@ func TestLandFollowsWhoIsObeyed(t *testing.T) {
 	}
 }
 
+// TestFullTownsLetPeopleGoBeforeHunger is the balance target for a continent that
+// has filled up: people look for land elsewhere while there is still food, and
+// hunger is left to bad years.
+func TestFullTownsLetPeopleGoBeforeHunger(t *testing.T) {
+	t.Parallel()
+	var seekers, hungry, days [3]int
+	t.Run("worlds", func(t *testing.T) {
+		for i := range seekers {
+			t.Run("", func(t *testing.T) {
+				t.Parallel()
+				g := newGlobe(t, uint64(i+1), 4)
+				runGlobe(t, g, 20*world.DaysPerYear)
+				for range 25 * world.DaysPerYear / 5 {
+					runGlobe(t, g, 5)
+					for _, e := range g.DrainEvents() {
+						if e.Type == "LAND_SEEKERS" {
+							seekers[i]++
+						}
+					}
+					for _, w := range g.Regions {
+						if w.Settlement.People.Total() > 0 {
+							days[i]++
+							if w.Settlement.Hungry {
+								hungry[i]++
+							}
+						}
+					}
+				}
+			})
+		}
+	})
+	t.Logf("%v of %v samples hungry, %v times families left for land", hungry, days, seekers)
+	if seekers[0]+seekers[1]+seekers[2] == 0 {
+		t.Error("nobody left a full town for land")
+	}
+	if h, d := hungry[0]+hungry[1]+hungry[2], days[0]+days[1]+days[2]; h*100 > d*3 {
+		t.Errorf("towns were hungry in %d samples of %d", h, d)
+	}
+}
+
 func TestCrowdedTownsFoundColonies(t *testing.T) {
 	t.Parallel()
 	g := newGlobe(t, 2, 1)

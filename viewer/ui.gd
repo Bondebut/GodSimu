@@ -44,6 +44,7 @@ static func button(text: String, action: Callable, height := 48, size := 17) -> 
 	out.custom_minimum_size = Vector2(88 if height >= 48 else 0, height)
 	out.add_theme_font_size_override("font_size", size)
 	out.focus_mode = Control.FOCUS_NONE
+	out.mouse_filter = Control.MOUSE_FILTER_PASS # so that a finger on it can still scroll
 	out.pressed.connect(action)
 	return out
 
@@ -85,6 +86,22 @@ static func cells(to: GridContainer, texts: Array) -> void:
 		if i > 0:
 			cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		to.add_child(cell)
+
+
+## As tall as what is in it, until it reaches the limit. Then it scrolls.
+class Fit extends ScrollContainer:
+	var limit := 10000.0
+	var content: Control
+
+	func _init(inside: Control) -> void:
+		content = inside
+		horizontal_scroll_mode = SCROLL_MODE_DISABLED
+		inside.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		add_child(inside)
+		inside.minimum_size_changed.connect(fit)
+
+	func fit() -> void:
+		custom_minimum_size.y = maxf(minf(content.get_combined_minimum_size().y, limit), 0)
 
 
 ## A named bar from 0 to a maximum, with its value written at the end.

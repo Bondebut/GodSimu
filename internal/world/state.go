@@ -7,9 +7,13 @@ import "github.com/Bondebut/GodSimu/internal/race"
 // One is 1.0 in milli-units.
 const One = 1000
 
-// RulesVersion changes whenever the rules or their numbers change. A saved world
-// can only be continued under the rules that produced it.
-const RulesVersion = 4
+// RulesVersion changes whenever the rules or their numbers change. The same
+// seed only gives the same world under the same rules.
+const RulesVersion = 5
+
+// OldestRules is the oldest save that can go on under today's rules. What the rules
+// since then have added begins at zero there.
+const OldestRules = 4
 
 type Biome uint8
 
@@ -65,7 +69,10 @@ type Climate struct {
 // Farm follows one year's crop from planning to harvest. Work is in
 // milli-worker-days.
 type Farm struct {
-	Fields      int64 `json:"fields"`
+	Fields int64 `json:"fields"`
+	// Crowding is the share of the fields the settlement needed for itself this
+	// year that it had no land or hands for, per thousand.
+	Crowding    int64 `json:"crowding"`
 	SowNeed     int64 `json:"sow_need"`
 	SowDone     int64 `json:"sow_done"`
 	TendNeed    int64 `json:"tend_need"`

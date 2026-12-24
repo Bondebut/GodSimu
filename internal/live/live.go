@@ -22,6 +22,9 @@ import (
 	"github.com/Bondebut/GodSimu/internal/world"
 )
 
+// Release names this build to players and in the records it keeps.
+const Release = "0.5.0-alpha"
+
 // RealTick is the time a tick takes when the world runs at its own pace: a world
 // year in 7.5 days.
 const RealTick = 5 * time.Minute
@@ -39,7 +42,7 @@ func (p Pace) valid() bool { return p == Paused || p == Real || p == 1 || p == 5
 
 const (
 	beat      = 50 * time.Millisecond
-	frameGap  = 100 * time.Millisecond
+	frameGap  = 200 * time.Millisecond
 	saveEvery = 30 * time.Second
 	// shortestKey is the length a player's secret needs to be hard to guess.
 	shortestKey = 16
@@ -82,6 +85,8 @@ type Wish struct {
 	Accept bool        `json:"accept"` // answer
 	Stance string      `json:"stance"` // declare
 	Rebel  bool        `json:"rebel"`  // release
+
+	Text string `json:"text"` // feedback
 }
 
 // Reply is one message to a player.
@@ -99,7 +104,20 @@ type Reply struct {
 	Host bool `json:"host"`
 	// Names are the gods already here, for the lobby.
 	Names []string `json:"names,omitempty"`
+	// Since is what has changed while the player was away, on coming back.
+	Since   *Absence `json:"since,omitempty"`
+	Release string   `json:"release,omitempty"`
 }
+
+// Absence compares a god's realm on the day its player left with today.
+type Absence struct {
+	Days int64          `json:"days"`
+	Then world.Standing `json:"then"`
+	Now  world.Standing `json:"now"`
+}
+
+// shortAway is an absence too brief to report on, in world days.
+const shortAway = 2
 
 // World is the running world. Only the goroutine in Run touches it.
 type World struct {
@@ -118,6 +136,9 @@ type World struct {
 
 	inbox chan message
 	seats chan struct{} // one for each open connection
+	door  door
+	audit *journal // every wish that would change the world, and what came of it
+	notes *journal // what players think of the game
 }
 
 type message struct {
@@ -133,6 +154,7 @@ func Open(path, code string) (*World, error) {
 	l := &World{
 		path: path, code: code, engine: simulation.New(), pace: Real,
 		news: map[int][]world.Event{}, inbox: make(chan message), seats: make(chan struct{}, mostConnections),
+		door: door{guests: map[string]*guest{}}, audit: beside(path, "audit"), notes: beside(path, "feedback"),
 	}
 	globe, err := world.Load(path)
 	switch {
@@ -275,7 +297,9 @@ func (l *World) receive(m message) {
 		p.close() // someone else has taken the seat
 		return
 	}
-	if err := l.grant(p, m.wish); err != nil {
+	err := l.grant(p, m.wish)
+	l.record(p, m.wish, err)
+	if err != nil {
 		p.send(Reply{Type: "refused", Do: m.wish.Do, Why: err.Error(), Pace: l.pace, Host: p.host})
 		return
 	}
@@ -291,6 +315,7 @@ func (l *World) receive(m message) {
 		}
 	case "enter", "look":
 		l.introduce(p)
+	case "feedback":
 	default:
 		// The answer to a wish is worth waiting for, so it does not depend on idle,
 		// and the others learn of it at once even in a world that stands still.
@@ -317,7 +342,7 @@ func (l *World) join(p *player, wish Wish) {
 		turnAway("bad_key")
 		return
 	}
-	key := hash(wish.Key)
+	key := Hash(wish.Key)
 	for _, other := range slices.Clone(l.players) {
 		if other != p && other.key == key {
 			// Told why, the other window does not fight for the seat.
@@ -331,9 +356,11 @@ func (l *World) join(p *player, wish Wish) {
 		l.players = append(l.players, p)
 	}
 	l.introduce(p)
+	l.record(p, wish, nil)
 }
 
-func hash(key string) string {
+// Hash is what the world keeps of a player's secret.
+func Hash(key string) string {
 	sum := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(sum[:])
 }
@@ -342,19 +369,23 @@ func hash(key string) string {
 func (l *World) introduce(p *player) {
 	p.lens = nil
 	if l.globe == nil {
-		p.send(Reply{Type: "empty", Pace: l.pace, Host: p.host})
+		p.send(Reply{Type: "empty", Pace: l.pace, Host: p.host, Release: Release})
 		return
 	}
+	var since *Absence
 	if p.god == nil {
 		p.god = l.find(p)
 		if p.god != nil {
 			p.region = p.god.Seat
-			p.god.Away = 0
+			if days := l.globe.Day() + 1 - p.god.Away; p.god.Away > 0 && p.god.Left != nil && days >= shortAway {
+				since = &Absence{Days: days, Then: *p.god.Left, Now: l.globe.Standing(p.god)}
+			}
+			p.god.Away, p.god.Left = 0, nil
 			l.unsaved = true
 		}
 	}
 	if p.god == nil {
-		reply := Reply{Type: "lobby", Pace: l.pace, Host: p.host}
+		reply := Reply{Type: "lobby", Pace: l.pace, Host: p.host, Release: Release}
 		for _, god := range l.globe.Gods {
 			reply.Names = append(reply.Names, god.Avatar.Name)
 		}
@@ -366,7 +397,7 @@ func (l *World) introduce(p *player) {
 	scene, frame := simulation.NewScene(l.globe, p.god, p.region), p.lens.Frame(l.globe, p.god, p.region, l.news[p.god.ID])
 	delete(l.news, p.god.ID)
 	p.shown = time.Now()
-	p.send(Reply{Type: "world", Scene: &scene, Frame: &frame, Pace: l.pace, Host: p.host})
+	p.send(Reply{Type: "world", Scene: &scene, Frame: &frame, Pace: l.pace, Host: p.host, Since: since, Release: Release})
 }
 
 // find looks for the god a player's key belongs to. A world made by the simulation
@@ -409,7 +440,8 @@ func (l *World) leave(p *player) {
 // depart notes the day a player left their god alone.
 func (l *World) depart(god *world.God) {
 	if !god.Steward && god.Away == 0 {
-		god.Away = l.globe.Day() + 1
+		left := l.globe.Standing(god)
+		god.Away, god.Left = l.globe.Day()+1, &left
 		l.unsaved = true
 	}
 }
@@ -423,6 +455,9 @@ func (l *World) grant(p *player, wish Wish) error {
 	}
 	if wish.Do == "create" {
 		return l.create(p, wish)
+	}
+	if wish.Do == "feedback" {
+		return l.hear(p, wish.Text)
 	}
 	if l.globe == nil {
 		return noWorld
