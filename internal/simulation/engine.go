@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/Bondebut/GodSimu/internal/aims"
 	"github.com/Bondebut/GodSimu/internal/climate"
 	"github.com/Bondebut/GodSimu/internal/council"
 	"github.com/Bondebut/GodSimu/internal/diplomacy"
@@ -49,7 +50,7 @@ type Engine struct {
 // rules: weather first, then nature, then what people make of it and believe about
 // it, and last what the council decides from the outcome. Between regions the gods
 // come first, then who rules, what is traded, what befalls, and what the gods make
-// of each other.
+// of each other. Then all of it is held against what gods strive for.
 func New() *Engine {
 	return &Engine{
 		systems: []System{
@@ -65,7 +66,7 @@ func New() *Engine {
 			politics.System{},
 			council.System{},
 		},
-		shared: []func(*world.Globe){divine.Reign, territory.Run, trade.Run, fate.Run, diplomacy.Run},
+		shared: []func(*world.Globe){divine.Reign, territory.Run, trade.Run, fate.Run, diplomacy.Run, aims.Run},
 	}
 }
 

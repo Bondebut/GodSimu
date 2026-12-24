@@ -28,8 +28,16 @@ type Globe struct {
 	Offers    []Offer    `json:"offers,omitempty"`
 	Contracts []Contract `json:"contracts,omitempty"`
 	Caravans  []Caravan  `json:"caravans,omitempty"`
-	NextOffer int64      `json:"next_offer"`
-	NextEvent int64      `json:"next_event"`
+	// Feats and Wonders are what the world has achieved, and Unrest the last day on
+	// which any gods were at war.
+	Feats   [FeatCount]Done     `json:"feats"`
+	Wonders [WonderCount]Wonder `json:"wonders"`
+	Unrest  int64               `json:"unrest,omitempty"`
+	// Unread is set on a world from before there were deeds. What it had already
+	// done is then noted without a word.
+	Unread    bool  `json:"unread,omitempty"`
+	NextOffer int64 `json:"next_offer"`
+	NextEvent int64 `json:"next_event"`
 
 	// Events is news of the whole world, an outbox like State.Events.
 	Events []Event `json:"-"`
@@ -163,6 +171,7 @@ func Load(path string) (*Globe, error) {
 	if g.Rules < OldestRules || g.Rules > RulesVersion {
 		return nil, fmt.Errorf("%s was saved under rules version %d, this build can continue %d to %d", path, g.Rules, OldestRules, RulesVersion)
 	}
+	g.Unread = g.Unread || g.Rules < 7
 	g.Rules = RulesVersion
 	if err := g.check(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
@@ -204,6 +213,11 @@ func (g *Globe) check() error {
 			return fmt.Errorf("region %d: unknown government %d", i, w.Settlement.Politics.Rule)
 		case w.Ruler != 0 && !known(w.Ruler):
 			return fmt.Errorf("region %d is ruled by god %d, who does not exist", i, w.Ruler)
+		}
+	}
+	for _, w := range g.Wonders {
+		if w.Region < 0 || w.Region >= len(g.Regions) {
+			return errors.New("a wonder that stands nowhere")
 		}
 	}
 	for _, t := range g.Ties {

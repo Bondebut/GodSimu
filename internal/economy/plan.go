@@ -61,12 +61,21 @@ var Blueprints = [world.BuildingCount]Blueprint{
 	world.Works:       {Cost: iron(goods(0, 150, 120), 25), Work: 700 * world.One, People: 330},
 	world.Tower:       {Cost: iron(goods(0, 180, 80), 10), Work: 700 * world.One, People: 330},
 	world.Monument:    {Cost: iron(goods(0, 500, 200), 20), Work: 3000 * world.One, People: 420},
+
+	world.WorldTree:    {Cost: goods(200, 250, 200), Work: 40_000 * world.One, People: 350},
+	world.Lighthouse:   {Cost: goods(0, 450, 200), Work: 40_000 * world.One, People: 400},
+	world.WorldForge:   {Cost: iron(goods(0, 400, 150), 40), Work: 40_000 * world.One, People: 450},
+	world.GreatLibrary: {Cost: goods(0, 350, 350), Work: 40_000 * world.One, People: 400},
+	world.SkyGarden:    {Cost: goods(0, 450, 250), Work: 40_000 * world.One, People: 450},
+	world.Cathedral:    {Cost: goods(0, 500, 250), Work: 40_000 * world.One, People: 450},
 }
 
 // Calls is the art a building takes, plus one. Zero means anyone can put it up.
 var Calls = [world.BuildingCount]world.Art{
 	world.School: world.Letters + 1, world.Harbour: world.Seafaring + 1, world.Works: world.Machinery + 1,
 	world.Tower: world.Arcana + 1, world.Monument: world.Engineering + 1,
+	world.WorldTree: world.Forestry + 1, world.Lighthouse: world.Seafaring + 1, world.WorldForge: world.Metallurgy + 1,
+	world.GreatLibrary: world.Letters + 1, world.SkyGarden: world.Irrigation + 1, world.Cathedral: world.Theology + 1,
 }
 
 // Estates make the luxury of their climate.

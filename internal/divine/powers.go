@@ -3,6 +3,7 @@ package divine
 import (
 	"slices"
 
+	"github.com/Bondebut/GodSimu/internal/economy"
 	"github.com/Bondebut/GodSimu/internal/population"
 	"github.com/Bondebut/GodSimu/internal/religion"
 	"github.com/Bondebut/GodSimu/internal/settlement"
@@ -57,6 +58,9 @@ const (
 	GrownTrees  = 250 // share of a full wood grown at once, per thousand
 	// NewHouses is the most homes a restoration raises.
 	NewHouses = 10
+	// RestoredWonder is the part of the work on a wonder that a restoration does,
+	// one in so many.
+	RestoredWonder = 5
 	// StruckDown is the chance of death for someone whose home is struck, per
 	// thousand.
 	StruckDown = 150
@@ -459,8 +463,12 @@ func restore(w *world.State) (map[string]int64, error) {
 	for houses < NewHouses && s.Houses*world.BedsPerHouse < s.People.Total() && settlement.RaiseHouse(w) {
 		houses++
 	}
-	if s.Project.Started {
-		settlement.FinishProject(w)
+	if p := &s.Project; p.Started {
+		// A wonder is too great to be finished in a day.
+		whole := economy.Blueprints[p.Kind].Work
+		if p.Work += whole / RestoredWonder; !p.Kind.Wonder() || p.Work >= whole {
+			settlement.FinishProject(w)
+		}
 		mended++
 	}
 	cured := s.Sick

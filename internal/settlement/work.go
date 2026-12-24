@@ -15,6 +15,12 @@ const (
 	WorksFarm  = 80
 )
 
+// The extra work done beside a wonder, per thousand.
+const (
+	TreeGift  = 200
+	ForgeGift = 200
+)
+
 // countHands adds up what each occupation can do today.
 func countHands(s *world.Settlement) {
 	s.Hands = world.Hands{}
@@ -26,6 +32,13 @@ func countHands(s *world.Settlement) {
 	for job := range s.Hands {
 		s.Hands[job] = s.Hands[job] * boost / world.One
 	}
+	gift := func(k world.BuildingKind, gain int64, jobs ...world.Job) {
+		for _, job := range jobs {
+			s.Hands[job] = s.Hands[job] * (world.One + gain*s.Strength(k)/world.One) / world.One
+		}
+	}
+	gift(world.WorldTree, TreeGift, world.Forager, world.Woodcutter)
+	gift(world.WorldForge, ForgeGift, world.Miner, world.Smith, world.Sawyer, world.Artisan)
 	if sound := s.Strength(world.Works); sound > 0 {
 		for _, m := range [...]struct {
 			job  world.Job

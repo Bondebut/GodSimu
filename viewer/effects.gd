@@ -17,6 +17,7 @@ var centre := Vector2i.ZERO
 var reach := 0.0
 var shows: Array[Dictionary] = [] # {tile, power, avatar, age}
 var clock := 0.0
+var work := {} # the wonder being built here
 
 
 func _process(delta: float) -> void:
@@ -38,6 +39,7 @@ func show_frame(frame: Dictionary) -> void:
 	sites = frame.faith.get("sites", [])
 	var lasting: Dictionary = frame.god.get("lasting", {})
 	raining = lasting.has("rain")
+	work = frame.aims.get("work", {})
 	shielded = lasting.has("shield")
 	queue_redraw()
 
@@ -82,6 +84,8 @@ func _draw() -> void:
 		_draw_aim()
 	if raining:
 		_draw_rain()
+	if work.get("tile", -1) >= 0:
+		_draw_work()
 	for show in shows:
 		_draw_show(show)
 
@@ -97,6 +101,13 @@ func _draw_aim() -> void:
 			color = Color(1, 0.85, 0.35, 0.55)
 		var at: Vector2 = world.tile_position(tile)
 		draw_colored_polygon([at + Vector2(0, -16), at + Vector2(32, 0), at + Vector2(0, 16), at + Vector2(-32, 0)], color)
+
+
+## How far a wonder has come, over the place where it rises.
+func _draw_work() -> void:
+	var at: Vector2 = world.tile_position(int(work.tile)) - Vector2(40, 106)
+	draw_rect(Rect2(at, Vector2(80, 10)), Color(0.07, 0.1, 0.14, 0.9))
+	draw_rect(Rect2(at + Vector2(2, 2), Vector2(76 * work.done / 1000.0, 6)), Color("f0c04f"))
 
 
 func _draw_rain() -> void:

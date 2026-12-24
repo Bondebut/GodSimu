@@ -30,6 +30,10 @@ const (
 	// studied faith add to all of that. A spring of magic counts like the latter.
 	ActivityMonument = 300
 	ActivityTheology = 100
+	// ActivityCathedral is what the great cathedral adds, and Shelved how much more
+	// its ruler learns from the priests of a town with the great library.
+	ActivityCathedral = 250
+	Shelved           = 500
 
 	// Rested is the exhaustion that wears off in a day.
 	Rested = 3
@@ -81,7 +85,8 @@ func Reign(g *world.Globe) {
 				god.Shame(-grace.Renown)
 				god.Unanswered += grace.Unanswered
 				grace.Renown, grace.Unanswered = 0, 0
-				god.Knowledge += learn(god, w.Settlement.People.Priests()*PriestLearns)
+				read := world.One + Shelved*w.Settlement.Strength(world.GreatLibrary)/world.One
+				god.Knowledge += learn(god, w.Settlement.People.Priests()*PriestLearns*read/world.One)
 			}
 			flock := grace.Flock(god.ID)
 			god.FaithDay += faithGain(w, god, flock.Devotion)
@@ -130,6 +135,7 @@ func Activity(s *world.Settlement) int64 {
 		a = a * (world.One + way.Faith) / world.One
 	}
 	extra := world.Boons[s.Politics.Rule].Faith + ActivityMonument*s.Strength(world.Monument)/world.One
+	extra += ActivityCathedral * s.Strength(world.Cathedral) / world.One
 	if s.Knows(world.Theology) {
 		extra += ActivityTheology
 	}

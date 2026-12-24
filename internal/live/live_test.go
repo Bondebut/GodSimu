@@ -116,6 +116,10 @@ func TestPlayAWorldAndComeBack(t *testing.T) {
 	if r := c.until("refused"); r.Why != "out_of_reach" {
 		t.Errorf("refused with %q", r.Why)
 	}
+	c.say(Wish{Do: "inspire", Region: home, Wonder: "cathedral"})
+	if r := c.until("refused"); r.Why != "wonder_not_ready" {
+		t.Errorf("refused with %q", r.Why)
+	}
 	c.say(Wish{Do: "pace", Pace: 7})
 	if r := c.until("refused"); r.Why != "unknown" {
 		t.Errorf("refused with %q", r.Why)

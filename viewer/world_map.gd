@@ -21,6 +21,7 @@ var span := 1 # columns of a continent
 var lands := 1
 var zones: Array = []
 var globe := {}
+var wonders := {} # names by region
 var chosen := 0
 var on_screen := 0
 
@@ -146,6 +147,8 @@ func _draw_town(i: int) -> void:
 	draw_circle(at, radius, Text.god_color(r.ruler))
 	if r.hungry:
 		draw_circle(at, radius * 0.45, Color("c0392b"))
+	for n in wonders.get(i, []).size():
+		_draw_star(at + Vector2(n * 15, -radius - 11), 8)
 	var font := get_theme_font("font", "Label")
 	var letters := 10 if small else 14 if lands == 1 else 12
 	for pass_ in 2:
@@ -157,3 +160,12 @@ func _draw_town(i: int) -> void:
 			else:
 				draw_string(font, spot, line, HORIZONTAL_ALIGNMENT_CENTER, _square(i).size.x, letters, ink)
 			spot.y += letters + 2
+
+
+func _draw_star(at: Vector2, radius: float) -> void:
+	var points: PackedVector2Array = []
+	for k in 10:
+		points.append(at + Vector2.from_angle(k * TAU / 10 - PI / 2) * (radius if k % 2 == 0 else radius * 0.45))
+	draw_colored_polygon(points, Color("ffd76a"))
+	points.append(points[0])
+	draw_polyline(points, Color(0.07, 0.1, 0.14), 1.5, true)

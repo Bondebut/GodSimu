@@ -27,7 +27,7 @@ type Avatar struct {
 // Choices are the values each part of an avatar can take. The first is the
 // default.
 var Choices = map[string][]string{
-	"kin":     {"human", "elf", "dwarf", "beast"},
+	"kin":     {"human", "elf", "dwarf", "beast", "orc", "lizardfolk", "insectoid"},
 	"sex":     {"female", "male", "neither"},
 	"build":   {"slender", "sturdy", "tall"},
 	"look":    {"dawn", "dusk", "moonlit", "bronze"},
@@ -143,6 +143,8 @@ type God struct {
 	Miracles   int64            `json:"miracles"`
 	Answered   int64            `json:"answered"`
 	Unanswered int64            `json:"unanswered"`
+	// Deeds is the day each was done, plus one. Zero means not yet.
+	Deeds [DeedCount]int64 `json:"deeds"`
 }
 
 // Standing sums up a god's realm on one day, in whole units.
@@ -187,6 +189,8 @@ type Grace struct {
 	Counsel      Policy `json:"counsel"`
 	CounselBy    int    `json:"counsel_by,omitempty"`
 	CounselUntil int64  `json:"counsel_until"`
+	// Vision is the wonder the ruler has inspired people to build.
+	Vision Vision `json:"vision"`
 
 	// Influence and Authority are the ruler's here, 0 to One.
 	Influence int64 `json:"influence"`

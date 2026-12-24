@@ -9,6 +9,7 @@ const GUIDE := """คุณเป็นเทพ ไม่ใช่เจ้า�
 4. เปิด "ศาสนา" เพื่อชี้นำสภาว่าควรเน้นเรื่องใด
 5. เปิด "บ้านเมือง" เพื่อดูว่ากลุ่มไหนครองเมือง ใครไม่พอใจ และผู้คนค้นพบอะไรแล้ว
 6. เปิด "แผนที่โลก" กับ "การทูต" เพื่อดูทวีปอื่น เทพองค์อื่น ค้าขาย หรือเป็นพันธมิตร
+7. เปิด "เป้าหมาย" เพื่อดูว่าควรทำอะไรต่อ และดลใจเมืองให้สร้างสิ่งมหัศจรรย์
 
 เลื่อนแผนที่ด้วยการลาก ซูมด้วยล้อเมาส์หรือสองนิ้ว อ่านหน้านี้อีกครั้งและส่งความเห็นได้ที่ปุ่ม "เมนู" ด้านล่าง"""
 
@@ -18,6 +19,7 @@ const HEADLINES := [
 	"VEIN_FOUND", "RUINS_FOUND", "UPRISING", "LAND_CHANGED_HANDS", "COLONY", "GOD_ARRIVED", "OFFER", "TRADE_PACT", "ALLIANCE",
 	"ERA_BEGAN", "GOVERNMENT_CHANGED", "RIOT", "PLOT", "STORM", "QUAKE", "WILDFIRE", "PLAGUE", "PLAGUE_ENDED", "WELLSPRING", "COMET",
 	"PEACE", "PACT_ENDED", "ENEMIES", "WAR", "VASSAL", "REBELLION", "CONTRACT_BROKEN", "CALL_FOR_HELP", "MIRACLE",
+	"DEED", "FEAT", "VISION", "WONDER_DONE", "WONDER_BEATEN", "WONDER_FELL",
 ]
 
 const SEASONS := ["ฤดูใบไม้ผลิ", "ฤดูร้อน", "ฤดูใบไม้ร่วง", "ฤดูหนาว"]
@@ -52,11 +54,50 @@ const BUILDINGS := {
 	"kiln": "เตาเผาถ่าน", "smelter": "โรงหลอม", "smithy": "โรงตีเหล็ก", "town_hall": "ศาลากลาง", "temple": "วิหาร",
 	"school": "โรงเรียน", "harbour": "ท่าเรือ", "vineyard": "ไร่องุ่น", "spice_garden": "สวนเครื่องเทศ", "fur_lodge": "โรงขนสัตว์",
 	"works": "โรงจักร", "tower": "หอเวท", "monument": "มหาอนุสรณ์",
+	"world_tree": "พฤกษาโลก", "lighthouse": "ประภาคารใหญ่", "world_forge": "เตาหลอมโลก", "great_library": "หอสมุดใหญ่",
+	"sky_garden": "สวนลอยฟ้า", "cathedral": "มหาวิหาร",
 }
 const BUILDING_BY_NUMBER := [
 	"none", "sawmill", "quarry", "granary", "market", "mine", "kiln", "smelter", "smithy", "town_hall", "temple",
 	"school", "harbour", "vineyard", "spice_garden", "fur_lodge", "works", "tower", "monument",
+	"world_tree", "lighthouse", "world_forge", "great_library", "sky_garden", "cathedral",
 ]
+## What each wonder does for the town where it stands.
+const WONDER_GIFTS := {
+	"world_tree": "ป่ารอบเมืองโตเร็วขึ้นครึ่งหนึ่ง คนหาของป่าและคนตัดไม้ทำงานได้มากขึ้น 20%",
+	"lighthouse": "เรือที่ออกจากเมืองนี้ขนของได้มากขึ้นครึ่งหนึ่ง และไม่จมเพราะพายุ",
+	"world_forge": "คนงานเหมือง ช่างเลื่อย ช่างโลหะ และช่างของหรูทำงานได้มากขึ้น 20%",
+	"great_library": "คนในเมืองค้นพบวิชาเร็วขึ้น 60% และเทพผู้ปกครองได้ความรู้จากเมืองนี้มากขึ้นครึ่งหนึ่ง",
+	"sky_garden": "ผลผลิตจากนาเพิ่มขึ้น 12%",
+	"cathedral": "ผู้คนในเมืองให้ศรัทธามากขึ้นหนึ่งในสี่",
+}
+## In the order of world.Deed: what to do, and how to get there.
+const DEEDS := {
+	"miracle": ["ทำปาฏิหาริย์ครั้งแรก", "เปิด \"เทพ\" เลือกพลัง แล้วใช้บนแผนที่"],
+	"answer": ["ตอบคำอธิษฐานครั้งแรก", "เมื่อมีคำอธิษฐาน ให้ใช้พลังที่ตรงกับเรื่องที่ขอก่อนหมดเวลา"],
+	"village": ["ให้ถิ่นฐานเติบโตเป็นหมู่บ้าน", "มีคน 100 คน มีบ้านพอ และมีอาหารพอเกิน 90 วัน"],
+	"power": ["เรียนรู้พลังใหม่", "สะสมศรัทธา แล้วเลือกพลังที่ยังไม่ได้เรียนใน \"เทพ\""],
+	"market": ["มีตลาด", "ชาวเมืองจะสร้างเองเมื่อมีคนราว 120 คน"],
+	"temple": ["มีวิหาร", "ชาวเมืองจะสร้างเองเมื่อมีคนราว 140 คน และเกินครึ่งเป็นผู้ศรัทธา"],
+	"flock": ["มีผู้ศรัทธา 200 คน", "ตอบคำอธิษฐานและรักษาชื่อเสียงไว้"],
+	"pact": ["ทำข้อตกลงกับเทพองค์อื่น", "เสนอเปิดการค้าหรือเป็นพันธมิตรใน \"การทูต\""],
+	"arts": ["ให้เมืองเดียวรู้ 5 วิชา", "คนค้นพบวิชาจากงานที่ทำ และเรียนรู้จากเมืองที่ค้าขายด้วย"],
+	"town": ["ให้หมู่บ้านเติบโตเป็นเมือง", "มีคน 400 คน มีบ้านและอาหารพอ มีตลาดกับศาลากลาง"],
+	"colony": ["ปกครอง 2 เมือง", "ตั้งเมืองใหม่ หรือทำให้เมืองอื่นศรัทธาคุณมากกว่าเทพของเขา"],
+	"path": ["ให้อารยธรรมพบตัวตน", "เส้นทางที่เกิน 60% และนำอยู่ 5 ปี ดูได้ใน \"ศาสนา\""],
+	"age": ["พาเมืองเข้าสู่ยุคใหม่", "ยุคจักรกลหรือยุคเวทมนตร์ มาจากวิชาที่ผู้คนค้นพบ"],
+	"realm": ["ดูแลคนรวม 1,500 คน", "นับทุกเมืองที่คุณปกครอง"],
+	"wonder": ["สร้างสิ่งมหัศจรรย์", "ดูว่าเมืองยังขาดอะไรในหน้า \"สิ่งมหัศจรรย์\""],
+	"divine": ["สร้างมหาอนุสรณ์", "เมืองต้องมีคน 420 คนและรู้วิชาวิศวกรรม"],
+}
+## In the order of world.Feat. Every god shares these.
+const FEATS := {
+	"peopled": ["โลกที่มีชีวิต", "ผู้คนทั้งโลกรวมกัน"],
+	"connected": ["โลกที่เชื่อมถึงกัน", "เมืองที่ค้าขายกับเมืองอื่น"],
+	"learned": ["โลกที่รู้แจ้ง", "วิชาที่มีใครสักคนในโลกรู้"],
+	"peaceful": ["โลกที่สงบสุข", "จำนวนปีที่ไม่มีสงคราม"],
+	"adorned": ["โลกที่งดงาม", "สิ่งมหัศจรรย์ที่สร้างเสร็จแล้ว"],
+}
 
 const POWERS := {
 	"fertility": ["ดินอุดม", "คืนความอุดมสมบูรณ์ให้ดินรอบจุดที่เลือก ไม่เกินที่ดินผืนนั้นเคยมี"],
@@ -152,6 +193,9 @@ const REFUSALS := {
 	"bad_terms": "เงื่อนไขสัญญาไม่ถูกต้อง",
 	"no_contract": "ไม่มีสัญญาต่อกัน",
 	"too_early_to_renew": "ต่อสัญญาได้ในช่วง 180 วันสุดท้าย",
+	"wonder_stands": "สิ่งมหัศจรรย์นี้มีอยู่แล้วในโลก และมีได้แห่งเดียว",
+	"wonder_not_ready": "เมืองนี้ยังมีไม่ครบตามที่ต้องใช้",
+	"wonder_begun": "เมืองนี้กำลังสร้างสิ่งมหัศจรรย์อยู่แล้ว",
 	"version": "หน้าจอกับเซิร์ฟเวอร์เป็นคนละเวอร์ชัน เปิดใหม่ทั้งคู่จากโค้ดชุดเดียวกัน",
 }
 
@@ -174,7 +218,7 @@ const GOD_COLORS: Array[Color] = [
 
 ## Each part of an avatar: its name, then its choices as [key, name].
 const AVATAR := {
-	"kin": ["เผ่าพันธุ์เทพ", [["human", "มนุษย์"], ["elf", "เอลฟ์"], ["dwarf", "คนแคระ"], ["beast", "ครึ่งสัตว์"]]],
+	"kin": ["เผ่าพันธุ์เทพ", [["human", "มนุษย์"], ["elf", "เอลฟ์"], ["dwarf", "คนแคระ"], ["beast", "ครึ่งสัตว์"], ["orc", "ออร์ค"], ["lizardfolk", "มนุษย์กิ้งก่า"], ["insectoid", "มนุษย์แมลง"]]],
 	"sex": ["เพศ", [["female", "หญิง"], ["male", "ชาย"], ["neither", "ไม่ระบุ"]]],
 	"build": ["รูปร่าง", [["slender", "เพรียว"], ["sturdy", "กำยำ"], ["tall", "สูงสง่า"]]],
 	"look": ["รูปลักษณ์", [["dawn", "รุ่งอรุณ"], ["dusk", "สนธยา"], ["moonlit", "แสงจันทร์"], ["bronze", "สำริด"]]],
@@ -349,4 +393,13 @@ static func _tell(event: Dictionary, scene: Dictionary) -> String:
 		"CONTRACT_BROKEN": return "%s ผิดสัญญากับ %s" % gods
 		"CALL_FOR_HELP": return "%s ถูกโจมตี และขอให้ %s ช่วยภายใน %d วัน" % [gods[0], gods[1], p.days]
 		"CALL_ANSWERED": return "%s ออกมาปกป้อง %s ตามสัญญา" % gods
+		"DEED": return "%sบรรลุเป้าหมาย: %s ได้ศรัทธา %s" % [god(p.god, scene), DEEDS.values()[int(p.deed)][0], number(p.faith)]
+		"FEAT":
+			var text := "ทั้งโลกร่วมกันบรรลุ \"%s\" เทพทุกองค์ได้ศรัทธา %s" % [FEATS.values()[int(p.feat)][0], number(p.faith)]
+			return text + (" ผู้ทำมากที่สุดคือ%s" % gods[0] if event.gods[0] > 0 else "")
+		"VISION": return "ชาวเมืองฝันเห็น%s และตั้งใจจะสร้างให้เป็นจริง" % BUILDINGS[BUILDING_BY_NUMBER[int(p.building)]]
+		"VISION_FADED": return "ความฝันถึง%sจางหายไป" % BUILDINGS[BUILDING_BY_NUMBER[int(p.building)]]
+		"WONDER_DONE": return "%s สร้าง%sสำเร็จ มีแห่งเดียวในโลก" % [town(p.region, scene), BUILDINGS[BUILDING_BY_NUMBER[int(p.building)]]]
+		"WONDER_BEATEN": return "%s สร้าง%sเสร็จก่อน ชาวเมืองจึงเลิกสร้าง และเก็บวัสดุคืนได้บางส่วน" % [town(p.region, scene), BUILDINGS[BUILDING_BY_NUMBER[int(p.building)]]]
+		"WONDER_FELL": return "%sที่ %s พังลง ใครจะสร้างขึ้นใหม่ก็ได้" % [BUILDINGS[BUILDING_BY_NUMBER[int(p.building)]], town(p.region, scene)]
 	return event.event_type

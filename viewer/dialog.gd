@@ -7,7 +7,7 @@ const Ui := preload("res://ui.gd")
 var heading := Ui.label("", 22)
 var body := Ui.label("", 16, true)
 var box := TextEdit.new()
-var buttons := Ui.row(10)
+var buttons := HFlowContainer.new()
 var inside := Ui.column(12)
 var fit := Ui.Fit.new(inside)
 
@@ -20,7 +20,9 @@ func _ready() -> void:
 	box.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	inside.add_child(body)
 	inside.add_child(box)
-	buttons.alignment = BoxContainer.ALIGNMENT_END
+	buttons.alignment = FlowContainer.ALIGNMENT_END
+	for gap in ["h_separation", "v_separation"]:
+		buttons.add_theme_constant_override(gap, 10)
 	var page := Ui.column(12)
 	for part in [heading, fit, buttons]:
 		page.add_child(part)

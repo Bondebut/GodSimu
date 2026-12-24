@@ -16,6 +16,8 @@ const (
 	// Forested is how much faster they grow for people who know forestry, per
 	// thousand.
 	Forested = 1250
+	// Rooted is what the world tree adds to that, per thousand.
+	Rooted = 500
 	// SeedPerYear is what a fully wooded neighbour seeds onto a tile, milli-units.
 	SeedPerYear = 1500
 	// SoilRest is the share of lost fertility a resting tile regains per year,
@@ -56,6 +58,8 @@ func growForest(w *world.State) {
 	if w.Settled() && w.Settlement.Knows(world.Forestry) {
 		care = care * Forested / world.One
 	}
+
+	care = care * (world.One + Rooted*w.Settlement.Strength(world.WorldTree)/world.One) / world.One
 
 	cover := make([]int64, len(w.Tiles))
 	for i := range w.Tiles {

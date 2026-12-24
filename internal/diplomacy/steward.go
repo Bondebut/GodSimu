@@ -3,6 +3,7 @@ package diplomacy
 import (
 	"slices"
 
+	"github.com/Bondebut/GodSimu/internal/aims"
 	"github.com/Bondebut/GodSimu/internal/divine"
 	"github.com/Bondebut/GodSimu/internal/trade"
 	"github.com/Bondebut/GodSimu/internal/world"
@@ -52,6 +53,7 @@ func steward(g *world.Globe, god *world.God) {
 			approach(g, god, other)
 		}
 	}
+	aims.Dream(g, god)
 	if c := g.Lord(god.ID); c != nil {
 		serve(g, god, c)
 	}

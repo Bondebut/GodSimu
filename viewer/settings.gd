@@ -20,7 +20,7 @@ static func read(key: String, otherwise: Variant) -> Variant:
 
 
 static func write(key: String, value: Variant) -> void:
-	read(key, null)
+	read(key, value)
 	file.set_value("viewer", key, value)
 	if file.save(PATH) != OK:
 		push_warning("cannot keep the settings in %s" % PATH)

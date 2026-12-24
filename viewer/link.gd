@@ -7,7 +7,7 @@ signal joined
 signal lost
 signal missed # nobody answered
 
-const VERSION := 6
+const VERSION := 7
 const RETRY := 2.0 # seconds
 
 var host := "127.0.0.1"

@@ -66,8 +66,10 @@ func storm(g *world.Globe, w *world.State, strength int64) {
 	houses := wreck(w, 1+strength/80, func(i int, _ *world.Tile) bool { return within(w, i, 3, world.Sea) })
 	r := world.NewRand(w.Seed, world.StreamFate, g.Tick+1)
 	ships := 0
+	lit := func(i int) bool { return g.Regions[i].Settlement.Has(world.Lighthouse) > 0 }
 	g.Caravans = slices.DeleteFunc(g.Caravans, func(c world.Caravan) bool {
-		sunk := (c.From == w.Index || c.To == w.Index) && trade.Overseas(g, g.Regions[c.From], g.Regions[c.To]) && r.Intn(1000) < SunkChance
+		sunk := (c.From == w.Index || c.To == w.Index) && trade.Overseas(g, g.Regions[c.From], g.Regions[c.To]) &&
+			!lit(c.From) && !lit(c.To) && r.Intn(1000) < SunkChance
 		if sunk {
 			ships++
 		}
