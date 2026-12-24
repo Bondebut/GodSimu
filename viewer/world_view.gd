@@ -39,6 +39,13 @@ const CROP := preload("res://art/crop.svg")
 const PINE := preload("res://art/tree.svg")
 const OAK := preload("res://art/tree_round.svg")
 const HOUSE := preload("res://art/house.svg")
+# In the order of world.BuildingKind.
+const BUILDINGS: Array[Texture2D] = [
+	null, preload("res://art/sawmill.svg"), preload("res://art/quarry.svg"), preload("res://art/granary.svg"),
+	preload("res://art/market.svg"), preload("res://art/mine.svg"), preload("res://art/kiln.svg"),
+	preload("res://art/smelter.svg"), preload("res://art/smithy.svg"), preload("res://art/town_hall.svg"),
+]
+const BUILDING_LOOK := 10000
 const PEAK := preload("res://art/peak.svg")
 
 var width := 0
@@ -77,7 +84,7 @@ func tile_position(index: int) -> Vector2:
 
 func village_position() -> Vector2:
 	for i in looks.size():
-		if looks[i] >= 100:
+		if looks[i] >= 100 and looks[i] < BUILDING_LOOK:
 			return tile_position(i)
 	return tile_position(looks.size() / 2 + width / 2)
 
@@ -96,7 +103,9 @@ func _draw_ground(i: int, land: Color) -> void:
 	var at := tile_position(i) - Vector2(33, 17)
 	var look := looks[i]
 	var kind := look % 100 / 10
-	if look >= 100:
+	if look >= BUILDING_LOOK and int(biomes[i]) == MOUNTAIN:
+		draw_texture(TILES.rock, at)
+	elif look >= 100:
 		draw_texture(TILES.grass, at, land)
 	elif kind == 2:
 		draw_texture(TILES.field, at)
@@ -116,6 +125,9 @@ func _draw_ground(i: int, land: Color) -> void:
 func _draw_things(i: int) -> void:
 	var at := tile_position(i)
 	var look := looks[i]
+	if look >= BUILDING_LOOK:
+		draw_texture_rect(BUILDINGS[look / BUILDING_LOOK], Rect2(at - Vector2(31, 42), Vector2(62, 60)), false)
+		return
 	if look >= 100:
 		var houses := look / 100
 		for n in houses:
