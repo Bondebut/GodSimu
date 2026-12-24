@@ -512,7 +512,7 @@ func wrath(g *world.God, w *world.State, r *world.Rand, tile int) map[string]int
 	}
 	if len(dead) > 0 {
 		p.Deaths += int64(len(dead))
-		population.Bury(s, dead)
+		population.Bury(w, dead)
 	}
 
 	blame := int64(300)
@@ -569,7 +569,7 @@ func hallow(w *world.State, p world.Power, tile int) {
 	}
 	site, best := -1, int64(0)
 	w.EachInReach(func(i int, t *world.Tile, _ int64) {
-		if !t.Biome.Dry() || t.Field || t.Sacred || t.Built() {
+		if !t.Biome.Dry() || t.Field || !t.Free() {
 			return
 		}
 		d := world.Distance(tile%w.Width, tile/w.Width, i%w.Width, i/w.Width)

@@ -53,8 +53,15 @@ const (
 	LeastRation = 550
 
 	// ForageTile is what one fully wooded tile yields per day in summer,
-	// milli-rations.
+	// milli-rations, and GameShare the part of it that has to be hunted, per
+	// thousand.
 	ForageTile = 300
+	GameShare  = 450
+	// PerHead is the rations from one animal of the herds, and LeaveBe the herd
+	// below which hunters take only half while the council protects the woods, per
+	// thousand of what the land could feed.
+	PerHead = 40
+	LeaveBe = 350
 	// FishTile is what one river tile yields per day outside winter,
 	// milli-rations. Drought does not touch it.
 	FishTile = 800
@@ -200,7 +207,7 @@ func planFields(w *world.State) {
 	var plots []plot
 	var farmland int64
 	w.EachInReach(func(i int, t *world.Tile, dist int64) {
-		if !t.Biome.Arable() || t.Built() || t.Sacred {
+		if !t.Biome.Arable() || !t.Free() {
 			return
 		}
 		if !t.Biome.Wild() || t.Cleared {
@@ -331,9 +338,10 @@ func farm(w *world.State, labour int64) {
 	}
 }
 
-// foraging returns how rich the woods and river in reach are now, and the labour
-// that would strip them of everything they offer this tick.
-func foraging(w *world.State) (richness, labour int64) {
+// foraging returns how rich the woods and river in reach are now, the labour that
+// would strip them of everything they offer this tick, and how much of the food
+// found is meat, per thousand.
+func foraging(w *world.State) (richness, labour, meat int64) {
 	var trees, best, fish int64
 	shore := ShoreTile + (BoatTile-ShoreTile)*w.Settlement.Strength(world.Harbour)/world.One
 	w.EachInReach(func(_ int, t *world.Tile, _ int64) {
@@ -353,17 +361,23 @@ func foraging(w *world.State) (richness, labour int64) {
 		}
 	})
 	season := [...]int64{700, 1000, 1000, 300}[w.Season()]
-	game := trees / (1000 * world.One) * ForageTile * season / world.One
+	woods := trees / (1000 * world.One) * ForageTile * season / world.One
+	game := woods * GameShare / world.One * w.Wild.Plenty() / world.One
+	if w.Settlement.Council.Conserve && w.Wild.Crowd() < LeaveBe {
+		game /= 2
+	}
+	woods += game - woods*GameShare/world.One
 	fish = fish * min(season*2, world.One) / world.One * w.Settlement.Traits().Fish / world.One
-	offered := (game + fish) / world.TicksPerDay
+	offered := (woods + fish) / world.TicksPerDay
 	// A worker's haul follows how full the woods are; the river is reliable.
-	full := game + fish
+	full := woods + fish
 	if full == 0 {
-		return 0, 0
+		return 0, 0, 0
 	}
 	density := trees * world.One / max(best, 1) * season / world.One
-	richness = max((game*density+fish*world.One)/full, 1)
-	return richness, offered * world.One / (economy.ForagePerDay * richness)
+	richness = max((woods*density+fish*world.One)/full, 1)
+	meat = game * density * world.One / max(woods*density+fish*world.One, 1)
+	return richness, offered * world.One / (economy.ForagePerDay * richness), meat
 }
 
 // keepTimber stores wood from cleared land up to the target. The rest is burnt
@@ -498,6 +512,10 @@ func loseEmptyHouse(w *world.State) {
 			edge, far = i, dist
 		}
 	})
-	w.Tiles[edge].Houses--
+	t := &w.Tiles[edge]
+	t.Houses--
 	s.Houses--
+	if t.Houses == 0 && s.Tier == world.Abandoned {
+		t.Ruin = true
+	}
 }

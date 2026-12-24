@@ -25,6 +25,9 @@ const (
 	StreamPolitics
 	StreamCoast
 	StreamAims
+	StreamWild
+	StreamRuins
+	StreamFigures
 )
 
 // NewRand returns the generator for one stream at one tick. It depends only on

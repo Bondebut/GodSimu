@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/Bondebut/GodSimu/internal/divine"
+	"github.com/Bondebut/GodSimu/internal/figures"
 	"github.com/Bondebut/GodSimu/internal/world"
 )
 
@@ -34,6 +35,10 @@ const (
 	// begins to cost trust.
 	Clash   = 7
 	Coveted = 100
+
+	// Champion is the chance that a war makes a hero in each of the towns it
+	// concerns, per ten thousand.
+	Champion = 2000
 )
 
 const (
@@ -283,6 +288,11 @@ func Declare(g *world.Globe, from, to int, stance world.Stance) error {
 	g.Tell(kind, nil, from, to)
 	if stance == world.War {
 		callToArms(g, from, to)
+		for _, id := range [...]int{from, to} {
+			for _, w := range g.Realm(id) {
+				figures.Rise(w, world.Hero, Champion, nil)
+			}
+		}
 	}
 	return nil
 }

@@ -92,7 +92,7 @@ func work(w *world.State) {
 	}
 	offered := c.free
 	total := offered.Total()
-	wild, canFind := foraging(w)
+	wild, canFind, meat := foraging(w)
 
 	forage := c.do(world.Forager, canFind)
 	// Hungry people look for food first, except that the harvest is food.
@@ -139,6 +139,7 @@ func work(w *world.State) {
 		found := forage * economy.ForagePerDay * wild / world.One
 		s.Stock[world.Food] += found
 		s.ForageYear += found
+		w.Wild.Hunted += found * meat / world.One / PerHead
 	}
 
 	m := &s.Market

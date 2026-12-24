@@ -9,7 +9,7 @@ const One = 1000
 
 // RulesVersion changes whenever the rules or their numbers change. The same
 // seed only gives the same world under the same rules.
-const RulesVersion = 7
+const RulesVersion = 8
 
 // OldestRules is the oldest save that can go on under today's rules. What the rules
 // since then have added begins at zero there.
@@ -51,10 +51,16 @@ type Tile struct {
 	Building BuildingKind `json:"w,omitempty"`
 	// Sacred ground is left as it is, except for a temple.
 	Sacred bool `json:"r,omitempty"`
+	// Ruin is where a building of an older town has fallen down. People leave the
+	// stones where they lie.
+	Ruin bool `json:"u,omitempty"`
 }
 
 // Built reports whether houses or another building stand on the tile.
 func (t *Tile) Built() bool { return t.Houses > 0 || t.Building != NoBuilding }
+
+// Free reports whether people may plough the tile or build on it.
+func (t *Tile) Free() bool { return !t.Built() && !t.Sacred && !t.Ruin }
 
 // TreeCap is how much wood the tile can carry when left alone.
 func (t *Tile) TreeCap() int64 {
@@ -122,6 +128,7 @@ type Settlement struct {
 	Name       string     `json:"name"`
 	Founded    int64      `json:"founded"`        // day
 	Fell       int64      `json:"fell,omitempty"` // day the last one left
+	Peak       int64      `json:"peak,omitempty"` // the most people who ever lived here
 	X          int        `json:"x"`
 	Y          int        `json:"y"`
 	Tier       Tier       `json:"tier"`
@@ -157,6 +164,8 @@ type Settlement struct {
 	Taken int64 `json:"taken,omitempty"`
 	// Spring is set where raw magic wells up from the ground.
 	Spring bool `json:"spring,omitempty"`
+	// Figures are the people of note who live here, by calling.
+	Figures [CallingCount]Figure `json:"figures"`
 }
 
 // Age is how many years the settlement has stood.
@@ -198,10 +207,15 @@ type State struct {
 	Height     int        `json:"height"`
 	Tiles      []Tile     `json:"tiles"`
 	Climate    Climate    `json:"climate"`
+	Wild       Wild       `json:"wild"`
 	Settlement Settlement `json:"settlement"`
 	Grace      Grace      `json:"grace"`
 	Fate       []Omen     `json:"fate,omitempty"`
-	NextEvent  int64      `json:"next_event"`
+	// Ruins are the towns that once stood here, and Annals all that has happened
+	// since the first of those that anyone remembers.
+	Ruins     []Ruin `json:"ruins,omitempty"`
+	Annals    Annals `json:"annals"`
+	NextEvent int64  `json:"next_event"`
 
 	// Events holds what happened since the caller last drained it. It is an
 	// outbox, not part of the saved world.
@@ -233,6 +247,7 @@ func (w *State) Emit(kind string, payload map[string]int64) {
 func (w *State) EmitNamed(name, kind string, payload map[string]int64) {
 	w.NextEvent++
 	w.Events = append(w.Events, Event{ID: w.NextEvent, Tick: w.Tick, Type: kind, Payload: payload, Name: name, Region: w.Index})
+	w.Record(w.Day(), name, kind, payload)
 }
 
 // DrainEvents returns the pending events and empties the outbox.

@@ -6,6 +6,7 @@ package learning
 import (
 	"context"
 
+	"github.com/Bondebut/GodSimu/internal/figures"
 	"github.com/Bondebut/GodSimu/internal/world"
 )
 
@@ -23,6 +24,9 @@ const (
 	// Collected is how much faster people learn beside the great library, per
 	// thousand.
 	Collected = 600
+	// Invented is the chance that an art people worked out by themselves makes a name
+	// for one of those whose work it grew out of, per ten thousand.
+	Invented = 4000
 	// KingdomArts is how many arts it takes to be called a kingdom.
 	KingdomArts = 3
 )
@@ -102,8 +106,12 @@ func practise(s *world.Settlement) {
 	pace += Collected * s.Strength(world.GreatLibrary) / world.One
 	for k, n := range heads {
 		rate := pace
-		if p := world.Practice(k); s.Spring && (p == world.Praying || p == world.Study) {
+		p := world.Practice(k)
+		if s.Spring && (p == world.Praying || p == world.Study) {
 			rate += Welling
+		}
+		if s.Famous(world.Inventor) && (p == world.Making || p == world.Raising) {
+			rate += world.InventorEye
 		}
 		s.Lore.Done[k] += n * rate / world.MonthsPerYear
 	}
@@ -145,7 +153,13 @@ func discover(w *world.State) {
 		if w.Settlement.Knows(a) || Progress(w, a) < world.One {
 			continue
 		}
+		alone := !w.Settlement.Lore.Heard[a]
 		Teach(w, a)
+		if alone {
+			figures.Rise(w, world.Inventor, Invented, func(n *world.Person) bool {
+				return n.Job != world.NoJob && Lessons[a].Needs[practised[n.Job]] > 0
+			})
+		}
 		return
 	}
 }

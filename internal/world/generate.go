@@ -87,6 +87,8 @@ func (g *Globe) raise(left, cols int, zone Zone, shores bool) error {
 				w.Tiles = append(w.Tiles, land[from:from+MapSize]...)
 			}
 			w.Climate = Climate{Temperature: 8 * One, Rain: One, Moisture: 600}
+			w.Rewild()
+			w.Haunt()
 			if _, _, w.Habitable = w.bestSite(race.Get(race.Human)); w.Habitable {
 				good++
 			}
@@ -361,17 +363,42 @@ var names = [...]string{
 	"Coldspring", "Amberfield", "Wolfden", "Seaward", "Rookhill", "Emberton", "Starbrook", "Longdale", "Dawnmere",
 }
 
+// again numbers the towns that go up where two or more have stood.
+var again = [...]string{"III", "IV", "V", "VI", "VII", "VIII", "IX", "X"}
+
+// christen names a new town. One that goes up where others stood keeps their name
+// alive.
+func (w *State) christen() string {
+	name := names[w.Index%len(names)]
+	switch n := w.Towns(); n {
+	case 0:
+		return name
+	case 1:
+		return "New " + name
+	default:
+		return name + " " + again[min(n-2, len(again)-1)]
+	}
+}
+
 // Clear makes the land ready for a new settlement of the given race on the best
-// site, taking away what is left of an older one.
+// site. What is left of an older one stays where it is, except where the first
+// houses go up: there its stones are used again.
 func (w *State) Clear(people race.ID) {
 	x, y, _ := w.bestSite(race.Get(people))
+	var stones int64
 	for i := range w.Tiles {
 		t := &w.Tiles[i]
+		t.Ruin = t.Ruin || t.Built()
 		t.Houses, t.Building, t.Field, t.Sacred = 0, NoBuilding, false, false
+		if t.Ruin && Distance(x, y, i%w.Width, i/w.Width) <= Footing {
+			t.Ruin = false
+			stones += OldStones
+		}
 	}
 	w.Grace = Grace{}
 	w.Fate = nil
-	w.Settlement = Settlement{Name: names[w.Index%len(names)], Founded: w.Day(), Race: people, X: x, Y: y, Tier: Outpost, Vein: w.Settlement.Vein}
+	w.Settlement = Settlement{Name: w.christen(), Founded: w.Day(), Race: people, X: x, Y: y, Tier: Outpost, Vein: w.Settlement.Vein}
+	w.Settlement.Stock[Stone] = stones
 	w.Settlement.Council.Since, w.Settlement.Politics.Since = w.Day(), w.Day()
 	w.Settlement.Farm.YieldGuess = 1200 * One
 	w.Settlement.People.Nutrition, w.Settlement.People.Warmth = 1_000_000, 1_000_000
@@ -402,7 +429,7 @@ func (w *State) found(people race.ID) {
 	}
 	s.Stock[Food] = p.Total() * w.Stores()
 	s.Stock[Wood] = 150 * One
-	w.Emit("SETTLEMENT_FOUNDED", map[string]int64{"population": p.Total(), "x": int64(s.X), "y": int64(s.Y)})
+	w.EmitNamed(s.Name, "SETTLEMENT_FOUNDED", map[string]int64{"population": p.Total(), "x": int64(s.X), "y": int64(s.Y)})
 }
 
 // Settle adds a married couple and their children as a new household.

@@ -3,6 +3,7 @@ package population
 import (
 	"slices"
 
+	"github.com/Bondebut/GodSimu/internal/figures"
 	"github.com/Bondebut/GodSimu/internal/world"
 )
 
@@ -109,7 +110,9 @@ func closeEmpty(s *world.Settlement) {
 
 // Bury removes the dead, passes on what they owned and finds a home for the
 // orphans.
-func Bury(s *world.Settlement, dead map[int64]bool) {
+func Bury(w *world.State, dead map[int64]bool) {
+	figures.Mourn(w, dead)
+	s := &w.Settlement
 	p := &s.People
 	// The children of the dead, wherever they live now, are the heirs of a
 	// household that ends with them.

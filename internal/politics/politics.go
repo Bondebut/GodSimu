@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/Bondebut/GodSimu/internal/economy"
+	"github.com/Bondebut/GodSimu/internal/figures"
 	"github.com/Bondebut/GodSimu/internal/religion"
 	"github.com/Bondebut/GodSimu/internal/world"
 )
@@ -51,6 +52,17 @@ const (
 	// Term is the years a republic's leader serves.
 	Term = 4
 
+	// Roused is the chance that a riot or a strike makes a name for one of those who
+	// led it, per ten thousand.
+	Roused = 4500
+	// Content is the unrest below which a rebel finds nobody to listen, Boiling the
+	// one at which people would follow them anywhere, and RestChance and WinChance
+	// the chances per thousand each month that it comes to that.
+	Content    = 230
+	Boiling    = 420
+	RestChance = 80
+	WinChance  = 60
+
 	// Passed is what it costs the mood of a bloc to have more say than the rulers
 	// and no part in ruling.
 	Passed = 250
@@ -81,6 +93,7 @@ func (System) Execute(_ context.Context, w *world.State) error {
 	weigh(w, blocs)
 	feel(w)
 	contend(w)
+	rebel(w)
 	act(w, blocs)
 	lead(w, blocs)
 	return nil
@@ -231,7 +244,11 @@ func feel(w *world.State) {
 		p.Mood[b] += (goal[b] - p.Mood[b]) / 8
 		anger += p.Share[b] * max(-p.Mood[b], 0) / world.One
 	}
-	p.Unrest = min(anger*2, world.One)
+	anger *= 2
+	if w.Settlement.Famous(world.Rebel) {
+		anger += world.RebelAnger
+	}
+	p.Unrest = min(anger, world.One)
 }
 
 // contend lets a bloc take over the government once it has had the most say for
@@ -261,14 +278,43 @@ func contend(w *world.State) {
 		p.Months++
 	}
 	if p.Months >= TakeMonths && w.Day()-p.Since >= Settled*world.DaysPerYear {
-		take(w, best, 0)
+		take(w, best, Agreed, "")
 	}
 }
 
-// take hands the government to a bloc.
-func take(w *world.State, to world.Bloc, by int64) {
+// rebel follows whoever speaks for the angry. Once people are content nobody
+// listens to them any more, and a town that boils for long enough is theirs.
+func rebel(w *world.State) {
+	s := &w.Settlement
+	p := &s.Politics
+	f := s.Figures[world.Rebel]
+	if f.Person == 0 {
+		return
+	}
+	n := s.People.Person(f.Person)
+	r := world.NewRand(w.Seed, world.StreamPolitics, -w.Tick)
+	switch {
+	case p.Unrest < Content && r.Intn(1000) < RestChance:
+		s.Figures[world.Rebel] = world.Figure{}
+		w.EmitNamed(s.FullName(n), "REBEL_RESTED", map[string]int64{"years": (w.Day() - f.Since) / world.DaysPerYear})
+	case p.Unrest >= Boiling && p.Rule != world.Commons && s.People.Total() >= RulePeople && r.Intn(1000) < WinChance:
+		s.Figures[world.Rebel] = world.Figure{}
+		take(w, world.Commons, Overthrown, s.FullName(n))
+		p.Leader, p.Chosen = f.Person, w.Day()
+	}
+}
+
+// How a government came to power.
+const (
+	Agreed int64 = iota
+	Plotted
+	Overthrown
+)
+
+// take hands the government to a bloc, and names whoever led it there by force.
+func take(w *world.State, to world.Bloc, how int64, leader string) {
 	p := &w.Settlement.Politics
-	w.Emit("GOVERNMENT_CHANGED", map[string]int64{"from": int64(p.Rule), "to": int64(to), "forced": by})
+	w.EmitNamed(leader, "GOVERNMENT_CHANGED", map[string]int64{"from": int64(p.Rule), "to": int64(to), "forced": how})
 	p.Mood[p.Rule] = max(p.Mood[p.Rule]-250, -world.One)
 	p.Mood[to] = min(p.Mood[to]+300, world.One)
 	p.Rule, p.Since, p.Months, p.Leader = to, w.Day(), 0, 0
@@ -296,9 +342,11 @@ func act(w *world.State, blocs []world.Bloc) {
 	switch worst {
 	case world.Commons:
 		w.Emit("RIOT", map[string]int64{"coins": share(s, blocs, world.Commons) / world.One})
+		figures.Rise(w, world.Rebel, Roused, nil)
 	case world.Guilds:
 		p.Strike = w.Day() + StrikeDays
 		w.Emit("STRIKE", map[string]int64{"days": StrikeDays})
+		figures.Rise(w, world.Rebel, Roused, nil)
 	case world.Traders:
 		p.Boycott = w.Day() + BoycottDays
 		w.Emit("BOYCOTT", map[string]int64{"days": BoycottDays})
@@ -309,7 +357,7 @@ func act(w *world.State, blocs []world.Bloc) {
 	case world.Nobles:
 		coins := share(s, blocs, world.Nobles) / world.One
 		if p.Rule != world.Nobles && s.People.Total() >= RulePeople {
-			take(w, world.Nobles, 1)
+			take(w, world.Nobles, Plotted, "")
 		}
 		w.Emit("PLOT", map[string]int64{"coins": coins})
 	}

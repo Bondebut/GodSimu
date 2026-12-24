@@ -139,10 +139,15 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 				case "GOVERNMENT_CHANGED":
 					notes += " rule:" + world.Bloc(e.Payload["to"]).String()
 				case "RIOT", "STRIKE", "BOYCOTT", "DENOUNCED", "PLOT", "STORM", "QUAKE", "WILDFIRE", "PLAGUE", "BITTER_WINTER", "WELLSPRING", "REFUGEES",
-					"FLOOD", "BLIGHT", "PROPHECY", "VEIN_FOUND", "RUINS_FOUND", "UPRISING", "LAND_CHANGED_HANDS":
+					"FLOOD", "BLIGHT", "PROPHECY", "VEIN_FOUND", "RUINS_FOUND", "UPRISING", "LAND_CHANGED_HANDS",
+					"WOLVES", "HERDS_TEEMING", "HERDS_GONE", "PASTURE_BARE", "TOWN_FELL":
 					notes += " " + strings.ToLower(e.Type)
 				case "TIER_CHANGED":
 					notes += " " + world.Tier(e.Payload["to"]).String()
+				case "FIGURE_ROSE":
+					notes += " " + world.Calling(e.Payload["calling"]).String() + ":" + e.Name
+				case "FIGURE_DIED":
+					notes += " +" + e.Name
 				}
 			}
 			if rec != nil {

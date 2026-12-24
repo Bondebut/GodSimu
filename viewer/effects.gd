@@ -3,6 +3,7 @@ extends Node2D
 ## rain, and the god appearing when a miracle happens.
 
 const Avatar := preload("res://avatar.gd")
+const Ui := preload("res://ui.gd")
 const SHRINE := preload("res://art/shrine.svg")
 const APPEAR := 3.0 # seconds
 
@@ -18,6 +19,8 @@ var reach := 0.0
 var shows: Array[Dictionary] = [] # {tile, power, avatar, age}
 var clock := 0.0
 var work := {} # the wonder being built here
+var ruins := {} # what to call the ruins on this land, by tile
+var font: Font = Ui.theme().default_font
 
 
 func _process(delta: float) -> void:
@@ -32,6 +35,7 @@ func _process(delta: float) -> void:
 func setup(scene: Dictionary) -> void:
 	centre = Vector2i(int(scene.centre_x), int(scene.centre_y))
 	reach = scene.reach
+	ruins = {}
 	shows.clear()
 
 
@@ -74,6 +78,9 @@ func _draw() -> void:
 	for site in sites:
 		if world.looks[int(site)] < world.BUILDING_LOOK:
 			draw_texture(SHRINE, world.tile_position(int(site)) - Vector2(31, 42))
+	for tile: int in ruins:
+		if world.is_ruin(tile):
+			_draw_name(world.tile_position(tile) + Vector2(0, 36), ruins[tile])
 	if shielded:
 		var middle: Vector2 = world.tile_position(centre.y * world.width + centre.x)
 		draw_set_transform(middle, 0, Vector2(1, 0.5))
@@ -88,6 +95,12 @@ func _draw() -> void:
 		_draw_work()
 	for show in shows:
 		_draw_show(show)
+
+
+func _draw_name(at: Vector2, text: String) -> void:
+	var from := at - Vector2(100, 0)
+	draw_string_outline(font, from, text, HORIZONTAL_ALIGNMENT_CENTER, 200, 13, 5, Color(0.07, 0.1, 0.14, 0.85))
+	draw_string(font, from, text, HORIZONTAL_ALIGNMENT_CENTER, 200, 13, Color("f1ead8"))
 
 
 func _draw_aim() -> void:

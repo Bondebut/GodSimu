@@ -140,6 +140,9 @@ func believe(w *world.State, r *world.Rand) {
 	if s.Has(world.Temple) > 0 {
 		rest[w.Ruler] += FromTemple
 	}
+	if saint := p.Person(s.Figures[world.Saint].Person); saint != nil {
+		rest[saint.Patron] += world.SaintFaith
+	}
 	known := gather(w)
 	chance := Convert + ConvertMinistry*ministry/world.One + ConvertPeers*known.all/max(p.Total(), 1) +
 		w.God.Reputation/50

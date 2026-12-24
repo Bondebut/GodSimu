@@ -13,7 +13,7 @@ import (
 
 // ViewerVersion changes whenever the viewer has to change to read a Scene or a
 // Frame.
-const ViewerVersion = 7
+const ViewerVersion = 8
 
 // Scene is what stays the same for as long as one region is watched.
 type Scene struct {
@@ -130,6 +130,8 @@ type Frame struct {
 	Settled bool      `json:"settled"`
 	Globe   GlobeView `json:"globe"`
 	Aims    AimsView  `json:"aims"`
+	Wild    WildView  `json:"wild"`
+	Story
 }
 
 // GodView is the state of the god, in whole units. Lists of powers follow
@@ -232,6 +234,8 @@ type SocietyView struct {
 	Joy    int64 `json:"joy"`
 	Sick   int64 `json:"sick"`
 	Spring bool  `json:"spring,omitempty"`
+
+	Figures []FigureView `json:"figures"`
 }
 
 func viewSociety(w *world.State) SocietyView {
@@ -240,7 +244,7 @@ func viewSociety(w *world.State) SocietyView {
 	out := SocietyView{
 		Rule: p.Rule.String(), Years: (day - p.Since) / world.DaysPerYear, Share: p.Share, Mood: p.Mood, Unrest: p.Unrest, Tax: p.Tax,
 		Strike: max(p.Strike-day, 0), Boycott: max(p.Boycott-day, 0),
-		Era: s.Lore.Era.String(), Arts: s.Lore.Known, Joy: s.Joy, Sick: s.Sick, Spring: s.Spring,
+		Era: s.Lore.Era.String(), Arts: s.Lore.Known, Joy: s.Joy, Sick: s.Sick, Spring: s.Spring, Figures: viewFigures(w),
 	}
 	if n := s.People.Person(p.Leader); n != nil {
 		out.Leader = s.FullName(n)
@@ -296,12 +300,18 @@ func leading(s *world.Settlement) *Family {
 	return f
 }
 
-// Lens remembers what a viewer has seen of the map, so that each frame carries
-// only what changed since the last.
-type Lens struct{ looks []int64 }
+// Lens remembers what a viewer has seen of the map and read of history, so that each
+// frame carries only what changed since the last.
+type Lens struct {
+	looks []int64
+	// town and world are the last lines read of the two histories, and ruins how
+	// many ruins there were and how many of them explored.
+	town, world int64
+	ruins       [2]int
+}
 
 func NewLens(w *world.State) *Lens {
-	l := &Lens{looks: make([]int64, len(w.Tiles))}
+	l := &Lens{looks: make([]int64, len(w.Tiles)), ruins: [2]int{-1, -1}}
 	for i := range l.looks {
 		l.looks[i] = -1
 	}
@@ -324,8 +334,8 @@ func NewRecorder(g *world.Globe, god *world.God) *Recorder {
 }
 
 // look packs what the viewer draws: trees 0-9, plus 10 for bare ploughed land,
-// 20 for a field under crop, or 100 for each house. Other buildings, finished or
-// not, are 10000 times their kind.
+// 20 for a field under crop, 30 for ruins, or 100 for each house. Other buildings,
+// finished or not, are 10000 times their kind.
 func look(t *world.Tile) int64 {
 	v := min(t.Trees/(100*world.One), 9)
 	switch {
@@ -335,6 +345,8 @@ func look(t *world.Tile) int64 {
 		v += 100 * t.Houses
 	case t.Field:
 		v += 20
+	case t.Ruin:
+		v += 30
 	case t.Cleared:
 		v += 10
 	}
@@ -360,6 +372,7 @@ func (l *Lens) Frame(g *world.Globe, god *world.God, region int, events []world.
 		Traded: s.Market.Traded / world.One, Prices: s.Market.Price, Leading: leading(s),
 		God: viewGod(god, w), Faith: viewFaith(s), Society: viewSociety(w), Path: s.Evolution.Path, Leanings: evolution.Scores(s),
 		Tiles: []int64{}, Settled: w.Settled(), Globe: ViewGlobe(g, god), Aims: viewAims(g, god, w),
+		Wild: viewWild(w), Story: l.story(g, w),
 	}
 	if s.Project.Kind != world.NoBuilding {
 		f.Building = s.Project.Kind.String()

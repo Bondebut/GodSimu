@@ -19,13 +19,21 @@ const (
 	FloodChance  = 30
 	FloodBare    = 2
 	BlightChance = 35
-	FindChance   = 15 // for a vein, and the same for ruins
-	SignChance   = 40 // an eclipse over the whole world
-	CometChance  = 25
-	StormChance  = 90 // on the coast
-	QuakeChance  = 20 // below mountains
-	FireChance   = 30
-	FireDrought  = 90 // added in a drought
+	FindChance   = 15 // for a vein
+	// OwnRuins is the chance to come upon ruins that nobody has been through on a
+	// town's own land, and NearRuins on empty land next door. An explorer makes it
+	// Seeker times likelier. A town's ruins have to lie for Settling years before
+	// anyone thinks of digging there.
+	OwnRuins    = 120
+	NearRuins   = 25
+	Seeker      = 2
+	Settling    = 5
+	SignChance  = 40 // an eclipse over the whole world
+	CometChance = 25
+	StormChance = 90 // on the coast
+	QuakeChance = 20 // below mountains
+	FireChance  = 30
+	FireDrought = 90 // added in a drought
 	// PlagueChance is for a town of PlaguePeople or more. A harbour lets in more
 	// than ships, and so do people without a roof.
 	PlagueChance  = 15
@@ -120,14 +128,14 @@ func woods(w *world.State) int64 {
 }
 
 func foresee(g *world.Globe, w *world.State) {
-	if !w.Settled() || w.Age() < Spared {
+	if !w.Settled() {
 		return
 	}
 	s := &w.Settlement
 	r := world.NewRand(w.Seed, world.StreamFate, g.Tick)
 	bare := 100 - woods(Upstream(g, w))
 	chances := [world.OmenCount]int64{
-		world.Flood: FloodChance + bare*FloodBare, world.Blight: BlightChance, world.Ruins: FindChance,
+		world.Flood: FloodChance + bare*FloodBare, world.Blight: BlightChance, world.Ruins: digging(g, w),
 	}
 	if !s.Vein && s.Has(world.Mine) > 0 {
 		chances[world.Vein] = FindChance
@@ -156,7 +164,7 @@ func foresee(g *world.Globe, w *world.State) {
 	chances[world.Refugees] = RefugeeChance
 	for k, chance := range chances {
 		roll, day, strength, seen := r.Intn(1000), r.Between(20, 80), r.Between(150, 400), r.Intn(1000) < SeenChance
-		if roll >= chance {
+		if roll >= chance || w.Age() < Spared && world.OmenKind(k) != world.Ruins {
 			continue
 		}
 		o := world.Omen{Kind: world.OmenKind(k), Day: g.Day() + day, Strength: strength}
@@ -198,13 +206,7 @@ func befall(g *world.Globe, w *world.State, o world.Omen) {
 		s.Dug /= 2 // much of it lies near the surface
 		w.Emit("VEIN_FOUND", nil)
 	case world.Ruins:
-		// Old tools and older writings.
-		s.Stock[world.Tools] += 20 * world.One
-		if god := g.God(w.Ruler); god != nil {
-			god.Knowledge += 40 * world.One
-		}
-		w.Emit("RUINS_FOUND", map[string]int64{"tools": 20, "knowledge": 40})
-		decipher(w)
+		explore(g, w)
 	case world.Storm:
 		storm(g, w, o.Strength)
 	case world.Quake:
@@ -260,6 +262,7 @@ func flood(g *world.Globe, w *world.State, strength int64) {
 		g.Warm(up.Ruler, w.Ruler, -60)
 	}
 	w.Emit("FLOOD", map[string]int64{"food": lost / world.One, "houses": houses, "upstream": int64(up.Index), "woods_percent": cover})
+	rescue(w, houses)
 }
 
 func riverside(w *world.State, i int) bool {

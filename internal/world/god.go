@@ -153,6 +153,7 @@ type Standing struct {
 	People     int64 `json:"people"`
 	Faith      int64 `json:"faith"`
 	Reputation int64 `json:"reputation"`
+	Herds      int64 `json:"herds"` // animals grazing on their land
 }
 
 // Standing is how the god does today.
@@ -161,6 +162,7 @@ func (g *Globe) Standing(god *God) Standing {
 	for _, w := range g.Realm(god.ID) {
 		out.Towns++
 		out.People += w.Settlement.People.Total()
+		out.Herds += w.Wild.Herd / One
 	}
 	return out
 }

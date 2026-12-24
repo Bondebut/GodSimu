@@ -3,10 +3,21 @@ package fate
 import (
 	"slices"
 
-	"github.com/Bondebut/GodSimu/internal/learning"
+	"github.com/Bondebut/GodSimu/internal/figures"
 	"github.com/Bondebut/GodSimu/internal/trade"
 	"github.com/Bondebut/GodSimu/internal/world"
 )
+
+// Rescuer is the chance that a disaster which takes homes makes a hero of someone
+// who pulled others out, per ten thousand.
+const Rescuer = 1500
+
+// rescue looks for a hero among those who were there.
+func rescue(w *world.State, houses int64) {
+	if houses > 0 {
+		figures.Rise(w, world.Hero, Rescuer, nil)
+	}
+}
 
 // guarded is the strength left of a blow under a god's shield.
 func guarded(w *world.State, strength int64) int64 {
@@ -76,6 +87,7 @@ func storm(g *world.Globe, w *world.State, strength int64) {
 		return sunk
 	})
 	w.Emit("STORM", map[string]int64{"houses": houses, "ships": int64(ships)})
+	rescue(w, houses)
 }
 
 // quake brings down houses and cracks every building. Sometimes the broken rock
@@ -92,6 +104,7 @@ func quake(w *world.State, strength int64) {
 	houses := wreck(w, s.Houses*strength/4/world.One, func(int, *world.Tile) bool { return true })
 	s.Dug -= s.Dug / 4
 	w.Emit("QUAKE", map[string]int64{"houses": houses, "buildings": int64(len(s.Buildings))})
+	rescue(w, houses)
 }
 
 // burn sets fire to the woods. The ash does the soil good. The fire goes further
@@ -136,6 +149,7 @@ func burn(w *world.State, strength int64) {
 	}
 	houses := wreck(w, 1+strength/50, func(i int, _ *world.Tile) bool { return near(i) })
 	w.Emit("WILDFIRE", map[string]int64{"wood": wood / world.One, "fields": fields, "houses": houses, "tile": int64(start)})
+	rescue(w, houses)
 }
 
 // infect starts a plague in a town that can catch one.
@@ -176,26 +190,5 @@ func sicken(g *world.Globe, w *world.State) {
 		if world.NewRand(to.Seed, world.StreamFate, g.Tick+int64(w.Index)+100).Intn(1000) < CatchChance {
 			to.Fate = append(to.Fate, world.Omen{Kind: world.Plague, Day: g.Day() + 10, Strength: s.Sick * 5 / 4})
 		}
-	}
-}
-
-// decipher teaches people one of the arts of whoever lived here before. What takes
-// years of study they only learn to look for.
-func decipher(w *world.State) {
-	r := world.NewRand(w.Seed, world.StreamFate, w.Tick+3)
-	pick, n := world.Art(-1), int64(0)
-	for a := range world.ArtCount {
-		if !w.Settlement.Knows(a) && learning.Within(w, a) {
-			if n++; r.Intn(n) == 0 {
-				pick = a
-			}
-		}
-	}
-	switch {
-	case pick < 0:
-	case learning.Lessons[pick].Needs[world.Study] > 0:
-		w.Settlement.Lore.Heard[pick] = true
-	default:
-		learning.Teach(w, pick)
 	}
 }

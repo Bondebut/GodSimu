@@ -14,6 +14,7 @@ var rule := Ui.label("", 15, true)
 var blocs: Array[Ui.Meter] = []
 var unrest := Ui.Meter.new("ความไม่พอใจ", Color("d9695f"), 90)
 var joy := Ui.Meter.new("ความสุขสบาย", Color("ffd76a"), 90)
+var figures := Ui.label("", 14, true)
 var word := Ui.label("", 14, true)
 var backs := Ui.grid(3, [])
 var levies := Ui.row(6)
@@ -33,7 +34,7 @@ func _ready() -> void:
 		meter.tooltip_text = Text.BLOCS[Text.BLOC_BY_NUMBER[i]][2]
 		blocs.append(meter)
 		box.add_child(meter)
-	for part in [unrest, joy, HSeparator.new(), word, backs, levies, HSeparator.new(), era, near, arts]:
+	for part in [unrest, joy, figures, HSeparator.new(), word, backs, levies, HSeparator.new(), era, near, arts]:
 		box.add_child(part)
 	for bloc: String in Text.BLOCS:
 		backs.add_child(_button("หนุน" + Text.BLOCS[bloc][0], {"do": "back", "bloc": bloc}))
@@ -74,6 +75,7 @@ func show_frame(frame: Dictionary) -> void:
 		blocs[i].show_value(s.share[i], 500, "%d%% · %s" % [s.share[i] / 10, _mood(s.mood[i])] if s.share[i] > 0 else "ยังไม่มี")
 	unrest.show_value(s.unrest, 1000, "%d%%" % (s.unrest / 10))
 	joy.show_value(s.joy, 1000, "%d%%" % (s.joy / 10))
+	figures.text = "บุคคลสำคัญ: %s" % (", ".join(s.figures.map(func(f): return "%s (%s)" % [f.name, Text.CALLINGS[f.calling][0]])) if not s.figures.is_empty() else "ยังไม่มี")
 	var who := {"you": you, "globe": frame.globe}
 	var said: PackedStringArray = []
 	if s.has("backed"):

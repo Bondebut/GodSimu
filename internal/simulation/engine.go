@@ -19,6 +19,7 @@ import (
 	"github.com/Bondebut/GodSimu/internal/ecosystem"
 	"github.com/Bondebut/GodSimu/internal/evolution"
 	"github.com/Bondebut/GodSimu/internal/fate"
+	"github.com/Bondebut/GodSimu/internal/figures"
 	"github.com/Bondebut/GodSimu/internal/learning"
 	"github.com/Bondebut/GodSimu/internal/politics"
 	"github.com/Bondebut/GodSimu/internal/population"
@@ -27,6 +28,7 @@ import (
 	"github.com/Bondebut/GodSimu/internal/settlement"
 	"github.com/Bondebut/GodSimu/internal/territory"
 	"github.com/Bondebut/GodSimu/internal/trade"
+	"github.com/Bondebut/GodSimu/internal/wildlife"
 	"github.com/Bondebut/GodSimu/internal/world"
 )
 
@@ -48,14 +50,16 @@ type Engine struct {
 
 // New returns the engine with every system registered. The order is part of the
 // rules: weather first, then nature, then what people make of it and believe about
-// it, and last what the council decides from the outcome. Between regions the gods
-// come first, then who rules, what is traded, what befalls, and what the gods make
-// of each other. Then all of it is held against what gods strive for.
+// it, who among them makes a name, and last what the council decides from the
+// outcome. Between regions the animals wander first, then the gods act, then who rules, what is traded, what befalls, and what the gods make
+// of each other. Then all of it is held against what gods strive for, and written
+// down.
 func New() *Engine {
 	return &Engine{
 		systems: []System{
 			climate.System{},
 			ecosystem.System{},
+			wildlife.System{},
 			settlement.System{},
 			population.System{},
 			economy.System{},
@@ -64,9 +68,10 @@ func New() *Engine {
 			learning.System{},
 			evolution.System{},
 			politics.System{},
+			figures.System{},
 			council.System{},
 		},
-		shared: []func(*world.Globe){divine.Reign, territory.Run, trade.Run, fate.Run, diplomacy.Run, aims.Run},
+		shared: []func(*world.Globe){wildlife.Roam, divine.Reign, territory.Run, trade.Run, fate.Run, diplomacy.Run, aims.Run, (*world.Globe).Chronicle},
 	}
 }
 
@@ -188,6 +193,14 @@ func validateGods(g *world.Globe) error {
 // Validate reports a state that no correct rule could produce.
 func Validate(w *world.State) error {
 	s := &w.Settlement
+	if l := &w.Wild; l.Grass < 0 || l.Grass > world.One || l.Herd < 0 || l.Pack < 0 {
+		return fmt.Errorf("the wild is out of range: %+v", *l)
+	}
+	for c, f := range s.Figures {
+		if f.Person != 0 && s.People.Person(f.Person) == nil {
+			return fmt.Errorf("the %s is no longer here: %+v", world.Calling(c), f)
+		}
+	}
 	for good, n := range s.Stock {
 		if n < 0 {
 			return fmt.Errorf("negative store of %s: %d", world.Good(good), n)
@@ -226,6 +239,9 @@ func Validate(w *world.State) error {
 		}
 		if t.Sacred && (t.Field || t.Houses > 0) {
 			return fmt.Errorf("holy ground on tile %d is in use: %+v", i, *t)
+		}
+		if t.Ruin && (t.Field || t.Built()) {
+			return fmt.Errorf("the ruins on tile %d are in use: %+v", i, *t)
 		}
 		houses += t.Houses
 	}

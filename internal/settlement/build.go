@@ -58,8 +58,7 @@ func RaiseHouse(w *world.State) bool {
 	s := &w.Settlement
 	site, best := -1, int64(0)
 	w.EachInReach(func(i int, t *world.Tile, dist int64) {
-		if !t.Biome.Dry() || t.Field ||
-			t.Building != world.NoBuilding || t.Sacred || t.Houses >= housesPerTile {
+		if !t.Biome.Dry() || t.Field || t.Building != world.NoBuilding || t.Sacred || t.Ruin || t.Houses >= housesPerTile {
 			return
 		}
 		if site < 0 || dist < best {
@@ -144,7 +143,7 @@ func buildingSite(w *world.State, kind world.BuildingKind) int {
 	}
 	onRock := kind == world.Quarry || kind == world.Mine
 	w.EachInReach(func(i int, t *world.Tile, dist int64) {
-		if !t.Biome.Dry() && t.Biome != world.Mountain || (t.Biome == world.Mountain) != onRock || t.Field || t.Sacred || t.Built() {
+		if !t.Biome.Dry() && t.Biome != world.Mountain || (t.Biome == world.Mountain) != onRock || t.Field || !t.Free() {
 			return
 		}
 		if kind == world.Harbour && !shore(w, i) {
@@ -183,7 +182,8 @@ func maintain(w *world.State) {
 			b.Condition -= Decayed
 		}
 		if b.Condition <= 0 {
-			w.Tiles[b.Tile].Building = world.NoBuilding
+			t := &w.Tiles[b.Tile]
+			t.Building, t.Ruin = world.NoBuilding, s.Tier == world.Abandoned
 			w.Emit("BUILDING_LOST", map[string]int64{"building": int64(b.Kind)})
 		}
 	}
