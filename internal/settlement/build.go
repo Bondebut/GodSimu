@@ -169,7 +169,7 @@ func maintain(w *world.State) {
 			b.Condition = min(b.Condition+Repaired, world.One)
 			continue
 		}
-		if w.Day() < w.God.ShieldUntil {
+		if w.Day() < w.Grace.ShieldUntil {
 			continue
 		}
 		b.Condition -= Decayed

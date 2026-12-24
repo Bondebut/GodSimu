@@ -68,6 +68,21 @@ const (
 	CounselDays  = 360
 	// DecreeAuthority is the authority needed to demand one faith for all.
 	DecreeAuthority = 300
+
+	// Abroad is the price of a miracle on another god's land, per thousand, and
+	// Arm how many borders away a god can still reach.
+	Abroad = 1500
+	Arm    = 2
+	// StrikeRest is the days a region is left alone after another god's wrath.
+	StrikeRest = 90
+	// NewDays is how long a newcomer is safe from other gods, and AwayDays how
+	// long after leaving a player's towns can no longer be struck.
+	NewDays  = 2 * world.DaysPerYear
+	AwayDays = 2
+	// Intrusion is the trust lost by a miracle nobody asked for on another god's
+	// land, and Kindness the trust an ally wins with one.
+	Intrusion = 40
+	Kindness  = 60
 )
 
 // Refusal is why a wish could not be granted. The text is a code for the viewer.
@@ -88,6 +103,13 @@ const (
 	NoEffect    Refusal = "nothing_to_change"
 	NoPeople    Refusal = "nobody_left"
 	Unknown     Refusal = "unknown"
+
+	NotRuler  Refusal = "not_your_land"
+	TooFar    Refusal = "too_far"
+	NotAtWar  Refusal = "not_at_war"
+	Newcomer  Refusal = "newcomer_protected"
+	Sleeping  Refusal = "away_protected"
+	JustSmote Refusal = "struck_recently"
 )
 
 // Knows reports whether the god can use a power.
@@ -95,13 +117,17 @@ func Knows(g *world.God, p world.Power) bool {
 	return Gifts[p].Rank == Minor || g.Unlocked[p]
 }
 
-// Price is what a power costs now, milli-units. A larger people takes more to
-// move, and a tired god pays up to twice as much.
-func Price(w *world.State, p world.Power) int64 {
+// Price is what a power costs a god in a region now, milli-units. A larger people
+// takes more to move, a tired god pays up to twice as much, and so does one who
+// works on land ruled by another.
+func Price(god *world.God, w *world.State, p world.Power) int64 {
 	cost := Gifts[p].Cost * (world.One + w.Settlement.People.Total()*world.One/400)
-	cost = cost * (world.One + min(w.God.Exhaustion, world.One)) / world.One
-	if Gifts[p].Element == w.God.Avatar.Element {
+	cost = cost * (world.One + min(god.Exhaustion, world.One)) / world.One
+	if Gifts[p].Element == god.Avatar.Element {
 		cost = cost * 3 / 4
+	}
+	if w.Ruler != god.ID {
+		cost = cost * Abroad / world.One
 	}
 	return cost
 }
@@ -117,8 +143,7 @@ func ParsePower(key string) (world.Power, error) {
 }
 
 // Offer turns faith, in whole units, into power.
-func Offer(w *world.State, faith int64) error {
-	g := &w.God
+func Offer(g *world.God, faith int64) error {
 	if faith <= 0 || faith > g.Faith/world.One {
 		return NoFaith
 	}
@@ -132,8 +157,8 @@ func Offer(w *world.State, faith int64) error {
 }
 
 // Unlock learns a power.
-func Unlock(w *world.State, p world.Power) error {
-	g, gift := &w.God, &Gifts[p]
+func Unlock(globe *world.Globe, g *world.God, p world.Power) error {
+	gift := &Gifts[p]
 	switch {
 	case Knows(g, p):
 		return Known
@@ -144,13 +169,13 @@ func Unlock(w *world.State, p world.Power) error {
 	}
 	g.Faith -= gift.Faith * world.One
 	g.Unlocked[p] = true
-	w.Emit("POWER_LEARNED", map[string]int64{"power": int64(p)})
+	globe.Regions[g.Seat].Emit("POWER_LEARNED", map[string]int64{"power": int64(p)})
 	return nil
 }
 
-// Counsel asks the council to lean towards a policy for a year.
-func Counsel(w *world.State, policy string) error {
-	g := &w.God
+// Counsel asks a region's council to lean towards a policy for a year. Any god
+// people there would follow can speak to it.
+func Counsel(g *world.God, w *world.State, policy string) error {
 	if w.Settlement.Tier == world.Abandoned {
 		return NoPeople
 	}
@@ -158,26 +183,32 @@ func Counsel(w *world.State, policy string) error {
 		if p.String() != policy {
 			continue
 		}
+		voice := w.Grace.Voice(g.ID, w.Ruler)
+		if w.Ruler != g.ID && voice == 0 {
+			return NotRuler
+		}
 		if g.Faith < CounselFaith*world.One {
 			return NoFaith
 		}
 		g.Faith -= CounselFaith * world.One
-		g.Counsel, g.CounselUntil = p, w.Day()+CounselDays
-		w.Emit("COUNSEL", map[string]int64{"policy": int64(p), "authority": g.Authority})
+		w.Grace.Counsel, w.Grace.CounselBy, w.Grace.CounselUntil = p, g.ID, w.Day()+CounselDays
+		w.Emit("COUNSEL", map[string]int64{"policy": int64(p), "authority": voice, "god": int64(g.ID)})
 		return nil
 	}
 	return Unknown
 }
 
 // Decree demands one faith for all, or lets everyone believe as they will.
-func Decree(w *world.State, zealous bool) error {
+func Decree(g *world.God, w *world.State, zealous bool) error {
 	rel := &w.Settlement.Religion
 	switch {
+	case w.Ruler != g.ID:
+		return NotRuler
 	case w.Settlement.Tier == world.Abandoned:
 		return NoPeople
 	case rel.Zealous == zealous:
 		return NoEffect
-	case zealous && w.God.Authority < DecreeAuthority:
+	case zealous && w.Grace.Authority < DecreeAuthority:
 		return NoAuthority
 	}
 	rel.Zealous = zealous
@@ -189,11 +220,50 @@ func Decree(w *world.State, zealous bool) error {
 	return nil
 }
 
-// Cast works a miracle. The tile matters only to powers that are aimed. On a
-// refusal nothing has changed.
-func Cast(w *world.State, p world.Power, tile int) error {
-	g, s, gift := &w.God, &w.Settlement, &Gifts[p]
-	price := Price(w, p)
+// Sheltered reports whether a god is still under the protection of a newcomer.
+func Sheltered(globe *world.Globe, g *world.God) bool {
+	return !g.Bold && globe.Day()-g.Since < NewDays
+}
+
+// may reports why a god cannot use a power on a region, if so.
+func may(globe *world.Globe, g *world.God, w *world.State, p world.Power) error {
+	if w.Ruler == g.ID {
+		return nil
+	}
+	near := false
+	for _, own := range globe.Realm(g.ID) {
+		near = near || globe.Steps(own.Index, w.Index) <= Arm
+	}
+	if !near {
+		return TooFar
+	}
+	if w.Ruler != 0 && Sheltered(globe, w.God) {
+		return Newcomer
+	}
+	if p != world.Wrath {
+		return nil
+	}
+	switch {
+	case globe.Stance(g.ID, w.Ruler) != world.War || w.Ruler == 0:
+		return NotAtWar
+	case w.Day() < w.Grace.StruckUntil:
+		return JustSmote
+	case w.God.Away > 0 && w.Day()-w.God.Away+1 >= AwayDays && globe.Tie(g.ID, w.Ruler).Aggressor != w.Ruler:
+		return Sleeping // whoever began the war cannot hide from it
+	}
+	return nil
+}
+
+// friends reports whether a god is welcome to work miracles on another's land.
+func friends(globe *world.Globe, a, b int) bool {
+	return globe.Stance(a, b) == world.Ally || globe.Bond(a, b) != nil
+}
+
+// Cast works a god's miracle on a region. The tile matters only to powers that
+// are aimed. On a refusal nothing has changed.
+func Cast(globe *world.Globe, g *world.God, w *world.State, p world.Power, tile int) error {
+	s, gift := &w.Settlement, &Gifts[p]
+	price := Price(g, w, p)
 	switch {
 	case s.Tier == world.Abandoned:
 		return NoPeople
@@ -204,28 +274,38 @@ func Cast(w *world.State, p world.Power, tile int) error {
 	case g.Power < price:
 		return NoPower
 	}
+	if err := may(globe, g, w, p); err != nil {
+		return err
+	}
 	if !gift.Aimed {
 		tile = s.Y*w.Width + s.X
 	} else if tile < 0 || tile >= len(w.Tiles) || world.Distance(s.X, s.Y, tile%w.Width, tile/w.Width) > world.Reach {
 		return OutOfReach
 	}
 	r := world.NewRand(w.Seed, world.StreamDivine, w.NextEvent)
-	effect, err := strike(w, r, p, tile)
+	effect, err := strike(g, w, r, p, tile)
 	if err != nil {
 		return err
 	}
 
 	g.Power -= price
 	g.Miracles++
-	g.Wonder = min(g.Wonder+gift.Tires/2, world.One)
+	w.Grace.Wonder = min(w.Grace.Wonder+gift.Tires/2, world.One)
 	g.Knowledge += learn(g, int64(gift.Rank+1)*5*world.One)
-	effect["power"], effect["tile"] = int64(p), int64(tile)
+	effect["power"], effect["tile"], effect["god"] = int64(p), int64(tile), int64(g.ID)
 	w.Emit("MIRACLE", effect)
-	answered := answer(w, r, p)
+	answered := answer(g, w, r, p)
 	if !answered && p != world.Wrath {
-		religion.Stir(s, 10*int64(gift.Rank+1))
+		religion.Stir(s, g.ID, 10*int64(gift.Rank+1))
 	}
-	if answered || gift.Rank == Divine {
+	if w.Ruler != g.ID && w.Ruler != 0 && p != world.Wrath {
+		if friends(globe, g.ID, w.Ruler) {
+			globe.Warm(g.ID, w.Ruler, Kindness)
+		} else {
+			globe.Warm(g.ID, w.Ruler, -Intrusion)
+		}
+	}
+	if answered || gift.Rank == Divine && (p != world.Wrath || w.Ruler == g.ID) {
 		hallow(w, p, tile)
 	}
 
@@ -240,8 +320,8 @@ func Cast(w *world.State, p world.Power, tile int) error {
 }
 
 // strike does the thing itself.
-func strike(w *world.State, r *world.Rand, p world.Power, tile int) (map[string]int64, error) {
-	g, s := &w.God, &w.Settlement
+func strike(god *world.God, w *world.State, r *world.Rand, p world.Power, tile int) (map[string]int64, error) {
+	g, s := &w.Grace, &w.Settlement
 	day := w.Day()
 	switch p {
 	case world.Fertility:
@@ -294,7 +374,14 @@ func strike(w *world.State, r *world.Rand, p world.Power, tile int) (map[string]
 	case world.Restore:
 		return restore(w)
 	case world.Wrath:
-		return wrath(w, r, tile), nil
+		if w.Ruler != god.ID {
+			g.StruckUntil = day + StrikeRest
+			if day < g.ShieldUntil {
+				g.ShieldUntil = 0 // the shield takes the blow and is gone
+				return map[string]int64{"shielded": 1}, nil
+			}
+		}
+		return wrath(god, w, r, tile), nil
 	}
 	return nil, Unknown
 }
@@ -336,8 +423,8 @@ func restore(w *world.State) (map[string]int64, error) {
 }
 
 // wrath lays a small area waste.
-func wrath(w *world.State, r *world.Rand, tile int) map[string]int64 {
-	g, s := &w.God, &w.Settlement
+func wrath(g *world.God, w *world.State, r *world.Rand, tile int) map[string]int64 {
+	s := &w.Settlement
 	var houses, buildings int64
 	around(w, tile, Gifts[world.Wrath].Radius, func(t *world.Tile) {
 		t.Trees = 0
@@ -378,32 +465,39 @@ func wrath(w *world.State, r *world.Rand, tile int) map[string]int64 {
 	case "stern":
 		blame = 150
 	}
-	g.Reputation = max(g.Reputation-blame, -world.One)
+	g.Shame(blame)
 	s.Religion.Dread = min(s.Religion.Dread+500, world.One)
-	// Fear fills the temple for a while; the bad name lasts longer.
-	religion.Stir(s, 80)
-	feared := religion.Win(s, r, 100)
-	return map[string]int64{"houses": houses, "buildings": buildings, "dead": int64(len(dead)), "converts": feared}
+	out := map[string]int64{"houses": houses, "buildings": buildings, "dead": int64(len(dead))}
+	if w.Ruler == g.ID {
+		// Fear fills the temple for a while; the bad name lasts longer.
+		religion.Stir(s, 0, 80)
+		out["converts"] = religion.Win(w, r, 100, g)
+	} else {
+		religion.Stir(s, w.Ruler, -60) // where was their own god?
+	}
+	return out
 }
 
 // answer settles the prayers this power answers.
-func answer(w *world.State, r *world.Rand, p world.Power) bool {
-	g, s := &w.God, &w.Settlement
+func answer(g *world.God, w *world.State, r *world.Rand, p world.Power) bool {
+	s, grace := &w.Settlement, &w.Grace
 	answered := false
-	g.Prayers = slices.DeleteFunc(g.Prayers, func(prayer world.Prayer) bool {
+	grace.Prayers = slices.DeleteFunc(grace.Prayers, func(prayer world.Prayer) bool {
 		if !slices.Contains(Gifts[p].Answers, prayer.Plea) {
 			return false
 		}
 		answered = true
 		g.Answered++
-		g.Quiet[prayer.Plea] = w.Day() + PrayerRest
-		g.Reputation = min(g.Reputation+60, world.One)
+		grace.Quiet[prayer.Plea] = w.Day() + PrayerRest
+		g.Shame(-60)
 		joy := int64(100)
 		if g.Avatar.Temper == "kind" {
 			joy = 125
 		}
-		religion.Stir(s, joy)
-		w.Emit("PRAYER_ANSWERED", map[string]int64{"plea": int64(prayer.Plea), "converts": religion.Win(s, r, 150)})
+		religion.Stir(s, g.ID, joy)
+		w.Emit("PRAYER_ANSWERED", map[string]int64{
+			"plea": int64(prayer.Plea), "converts": religion.Win(w, r, 150, g), "god": int64(g.ID),
+		})
 		return true
 	})
 	return answered

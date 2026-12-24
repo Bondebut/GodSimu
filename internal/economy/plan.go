@@ -81,14 +81,20 @@ var ToolGoal = [world.PolicyCount]int64{world.Balanced: 750, world.FoodFirst: 60
 type Needs struct{ Use, Target world.Stock }
 
 // Plan works back from the finished goods wanted to the raw ones they need.
-// Goods that cannot be used yet have no target.
-func Plan(s *world.Settlement) Needs {
+// Goods that cannot be used yet have no target. What other towns are likely to
+// order counts as well.
+func Plan(s *world.Settlement) Needs { return plan(s, &s.Abroad.Orders) }
+
+// Home is the plan for the settlement's own needs alone.
+func Home(s *world.Settlement) Needs { return plan(s, &world.Stock{}) }
+
+func plan(s *world.Settlement, orders *world.Stock) Needs {
 	var n Needs
 	people := s.People.Total()
 	buildings := int64(len(s.Buildings))
 	want := func(good world.Good, use, spare int64) {
-		n.Use[good] = use
-		n.Target[good] = use/4 + spare
+		n.Use[good] = use + orders[good]
+		n.Target[good] = use/4 + spare + orders[good]/4
 	}
 	var project world.Stock
 	if !s.Project.Started {
@@ -99,10 +105,10 @@ func Plan(s *world.Settlement) Needs {
 	if s.Has(world.Smithy) > 0 {
 		workers := s.Workforce()
 		goal := workers * ToolGoal[s.Council.Policy] / world.One
-		n.Target[world.Tools] = goal
+		n.Target[world.Tools] = goal + orders[world.Tools]/4
 		inUse := min(s.Stock[world.Tools], workers)
 		// Fill the gap over a year.
-		tools = inUse*ToolWear/world.One + max(goal-inUse, 0)
+		tools = inUse*ToolWear/world.One + max(goal-inUse, 0) + orders[world.Tools]
 		tools = min(tools, s.Has(world.Smithy)*Blueprints[world.Smithy].Slots*world.DaysPerYear*
 			world.One/Recipes[world.Smithy].Work*world.One)
 		n.Use[world.Tools] = tools
@@ -125,7 +131,7 @@ func Plan(s *world.Settlement) Needs {
 		want(world.Stone, buildings*UpkeepStone*world.MonthsPerYear, 10*world.One+project[world.Stone])
 	}
 	repairs := s.Houses * HouseRepair * world.MonthsPerYear
-	crafts := planks*4/3 + charcoal*2
+	crafts := (planks+orders[world.Planks])*4/3 + charcoal*2 + orders[world.Wood]
 	n.Use[world.Wood] = people*FuelPerHead + repairs + crafts
 	n.Target[world.Wood] = people*3*world.One + repairs + crafts/4 + 3*HouseWood + project[world.Wood]
 	return n

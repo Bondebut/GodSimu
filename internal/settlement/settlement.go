@@ -29,6 +29,9 @@ const (
 	ReserveDays = 150
 	// LeanReserve is the same under a food-first policy.
 	LeanReserve = 210
+	// ForTrade is the most food grown for other towns, in days of the
+	// settlement's own needs.
+	ForTrade = 120
 	// SpoilPerYear is the share of stored food lost in a year, per thousand.
 	SpoilPerYear = 100
 	// MaxPlanted is the most farmland sown in one year, per thousand. The rest
@@ -148,6 +151,8 @@ func planFields(w *world.State) {
 	forage := s.ForageLast * 8 / 10
 	left := max(s.Stock[world.Food]+forage/2-need*200, 0)
 	wanted := need*(world.DaysPerYear+reserve)*105/100 - left - forage
+	// Grow some for other towns too, on whatever land and hands are left.
+	wanted += min(s.Abroad.Orders[world.Food], need*ForTrade)
 	count := max((wanted+f.YieldGuess-1)/f.YieldGuess, 0)
 	// Harvest is the tightest season for hands.
 	count = min(count, s.Workforce()*world.DaysPerSeason*85/100/(HarvestWork*world.One))
@@ -416,7 +421,7 @@ func burnFuel(w *world.State) {
 	s := &w.Settlement
 	p := &s.People
 	cold := world.One - world.Ramp(w.Climate.Temperature, 0, 15*world.One)
-	if w.Day() < w.God.HearthUntil {
+	if w.Day() < w.Grace.HearthUntil {
 		cold /= 3 // the hearths burn without wood
 	}
 	need := p.Total() * (3 + 17*cold/world.One)

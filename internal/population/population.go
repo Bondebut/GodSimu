@@ -84,7 +84,7 @@ func deaths(r *world.Rand, w *world.State) {
 	p, traits := &s.People, s.Traits()
 	const daily = world.PerBillion / 1000 / world.DaysPerYear
 	want := shortfall(p.Nutrition)*StarvingDeaths*10 + shortfall(p.Warmth)*FreezingDeaths*10
-	if w.God.ShieldUntil > w.Day() {
+	if w.Grace.ShieldUntil > w.Day() {
 		want /= 2
 	}
 	dead := map[int64]bool{}
@@ -194,15 +194,24 @@ func leave(w *world.State, r *world.Rand) {
 	}
 }
 
-// Leave sends the chosen households out of the settlement with all they own, and
+// Leave sends the chosen households out onto the road with all they own, and
 // returns how many people went.
 func Leave(s *world.Settlement, gone map[int64]bool) int64 {
 	p := &s.People
 	for i := range p.Households {
-		if h := &p.Households[i]; gone[h.ID] {
-			s.Market.CoinsOut += h.Coins
-			h.Coins = 0
+		h := &p.Households[i]
+		if !gone[h.ID] {
+			continue
 		}
+		family := world.Family{Name: h.Name, Coins: h.Coins}
+		for k := range p.Persons {
+			if p.Persons[k].Home == h.ID {
+				family.Members = append(family.Members, p.Persons[k])
+			}
+		}
+		s.Abroad.Leaving = append(s.Abroad.Leaving, family)
+		s.Market.CoinsOut += h.Coins
+		h.Coins = 0
 	}
 	before := p.Total()
 	p.Remove(func(n *world.Person) bool { return gone[n.Home] })
@@ -210,6 +219,32 @@ func Leave(s *world.Settlement, gone map[int64]bool) int64 {
 	left := before - p.Total()
 	p.Emigrants += left
 	return left
+}
+
+// Arrive takes in families from elsewhere. They bring their coins, their faith and
+// their trades.
+func Arrive(s *world.Settlement, families []world.Family) int64 {
+	p := &s.People
+	var came int64
+	for _, f := range families {
+		home := p.AddHousehold(f.Name, f.Coins)
+		s.Market.CoinsIn += f.Coins
+		// Relatives elsewhere are out of touch from now on.
+		ids := map[int64]int64{}
+		first := len(p.Persons)
+		for _, n := range f.Members {
+			old := n.ID
+			n.Home = home
+			ids[old] = p.Add(n)
+			came++
+		}
+		for i := first; i < len(p.Persons); i++ {
+			n := &p.Persons[i]
+			n.Mother, n.Father, n.Spouse = ids[n.Mother], ids[n.Father], ids[n.Spouse]
+		}
+	}
+	p.Immigrants += came
+	return came
 }
 
 // updateTier promotes on people, food, housing and public buildings together. Demotion waits until
@@ -221,7 +256,7 @@ func updateTier(w *world.State) {
 	secure := s.Stock[world.Food] >= s.DailyNeed()*90 && s.Houses*world.BedsPerHouse*10 >= n*9
 	switch {
 	case n == 0:
-		s.Tier = world.Abandoned
+		s.Tier, s.Fell = world.Abandoned, w.Day()
 	case s.Tier == world.Outpost && n >= 100 && secure:
 		s.Tier = world.Village
 	case s.Tier == world.Village && n >= 400 && secure && s.Has(world.MarketPlace) > 0 && s.Has(world.TownHall) > 0:

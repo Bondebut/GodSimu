@@ -136,20 +136,15 @@ func split(w *world.State, r *world.Rand, to world.Tenet) {
 func quarrel(w *world.State, r *world.Rand) {
 	s := &w.Settlement
 	p, rel := &s.People, &s.Religion
-	groups := p.Followers()
-	groups[world.OldWays] /= 2 // the old ways ask for little and offend few
-	var all, largest int64
-	major := world.OldWays
-	for t, n := range groups {
-		all += n
-		if n > largest {
-			major, largest = world.Tenet(t), n
-		}
+	// People can be at odds over the teaching or over the god.
+	followers := p.Followers()
+	gods := make([]int64, len(w.Gods)+1)
+	for i := range p.Persons {
+		gods[p.Persons[i].Patron]++
 	}
-	if all == 0 {
-		return
-	}
-	minority := (all - largest) * world.One / all
+	major, schools := divided(followers[:])
+	patron, flocks := divided(gods)
+	minority := max(schools, flocks)
 	change := minority/20 - 17
 	if s.Hungry {
 		change += 10
@@ -162,18 +157,37 @@ func quarrel(w *world.State, r *world.Rand) {
 		return
 	}
 	rel.Tension -= 600
-	Stir(s, -60)
-	w.God.Reputation = max(w.God.Reputation-40, -world.One)
+	Stir(s, 0, -60)
+	w.Grace.Renown -= 40
 	gone := map[int64]bool{}
 	for i := range p.Persons {
 		// A family goes with its first member.
 		n := &p.Persons[i]
 		if _, asked := gone[n.Home]; !asked {
-			gone[n.Home] = n.Creed != major && r.Intn(1000) < StrifeLeaves
+			outside := n.Creed != world.Tenet(major)
+			if flocks > schools {
+				outside = n.Patron != patron
+			}
+			gone[n.Home] = outside && r.Intn(1000) < StrifeLeaves
 		}
 	}
 	left := population.Leave(s, gone)
 	w.Emit("STRIFE", map[string]int64{"people": left, "major": int64(major), "population": p.Total()})
+}
+
+// divided returns the largest group and the share of people outside it, per
+// thousand. The first group keeps the old ways, which ask for little and offend
+// few, so it counts for half.
+func divided(groups []int64) (largest int, outside int64) {
+	groups[0] /= 2
+	var all int64
+	for i, n := range groups {
+		all += n
+		if n > groups[largest] {
+			largest = i
+		}
+	}
+	return largest, (all - groups[largest]) * world.One / max(all, 1)
 }
 
 // prune drops schools with hardly anyone left.

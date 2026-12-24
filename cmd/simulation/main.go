@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 
 	"github.com/Bondebut/GodSimu/internal/divine"
 	"github.com/Bondebut/GodSimu/internal/race"
@@ -34,7 +35,8 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 	people := fs.String("race", "human", "who settles a new world: human, elf or dwarf")
 	policy := fs.String("policy", "", "hold the council to one policy: balanced, food or industry; auto lets it choose again")
 	element := fs.String("element", "", "the god of a new world: nature, water, fire or earth")
-	care := fs.Bool("care", false, "let the god answer prayers by itself")
+	others := fs.Int("others", -1, fmt.Sprintf("share a continent with this many gods the world plays itself, 0 to %d; -1 gives the one god a small world alone", world.MaxStewards))
+	care := fs.Bool("care", false, "let the first god answer prayers by itself")
 	load := fs.String("load", "", "continue from this save instead of a new world")
 	save := fs.String("save", "", "write the final world here")
 	events := fs.String("events", "", "write every event here, one JSON object per line")
@@ -46,18 +48,21 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 		return errors.New("-years must not be negative")
 	}
 
-	var w *world.State
+	var g *world.Globe
 	if *load != "" {
-		w, err = world.Load(*load)
+		g, err = world.Load(*load)
 	} else {
-		var id race.ID
-		if id, err = race.Parse(*people); err == nil {
-			w, err = world.New(*seed, id, world.Avatar{Element: *element})
-		}
+		g, err = create(*seed, *people, world.Avatar{Element: *element}, *others)
 	}
 	if err != nil {
 		return err
 	}
+	if len(g.Gods) == 0 {
+		return errors.New("this world has no gods yet")
+	}
+	// The table follows the first god's first town.
+	god := g.Gods[0]
+	w := g.Regions[god.Seat]
 	if *policy != "" {
 		if err := w.Settlement.Council.Hold(*policy, w.Day()); err != nil {
 			return err
@@ -76,11 +81,11 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 	}
 	var rec *simulation.Recorder
 	if *replay != "" {
-		rec = simulation.NewRecorder(w)
+		rec = simulation.NewRecorder(g, god)
 	}
 
 	engine := simulation.New()
-	fmt.Fprintf(out, "%s, seed %d, %s\n", w.Settlement.Name, w.Seed, w.Settlement.Traits().Key)
+	fmt.Fprintf(out, "%s, seed %d, %s\n", w.Settlement.Name, g.Seed, w.Settlement.Traits().Key)
 	fmt.Fprintln(out, "year  people  families  born  died  starved   in  out  houses  food(days)  wood  tools  forest%  crafts%  faithful%  power  policy    notes")
 	for range *years {
 		before, year := w.Settlement.People, w.Year()
@@ -88,18 +93,26 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 		for range world.MonthsPerYear {
 			for range world.DaysPerMonth {
 				if *care {
-					divine.Care(w)
+					for _, town := range g.Realm(god.ID) {
+						divine.Care(g, town)
+					}
 				}
-				if err := engine.Run(ctx, w, world.TicksPerDay); err != nil {
+				if err := engine.Run(ctx, g, world.TicksPerDay); err != nil {
 					return err
 				}
 			}
-			drained := w.DrainEvents()
+			drained := g.DrainEvents()
 			for _, e := range drained {
 				if log != nil {
 					if err := log.Encode(e); err != nil {
 						return err
 					}
+				}
+				if e.Region != w.Index {
+					if e.Region < 0 {
+						notes += " " + strings.ToLower(e.Type)
+					}
+					continue
 				}
 				switch e.Type {
 				case "DROUGHT_STARTED":
@@ -118,12 +131,14 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 					notes += " strife"
 				case "CIVILIZATION_EVOLVED":
 					notes += " => " + w.Settlement.Traits().Paths[e.Payload["to"]-1].Key
+				case "FLOOD", "BLIGHT", "PROPHECY", "VEIN_FOUND", "RUINS_FOUND", "UPRISING", "LAND_CHANGED_HANDS":
+					notes += " " + strings.ToLower(e.Type)
 				case "TIER_CHANGED":
 					notes += " " + world.Tier(e.Payload["to"]).String()
 				}
 			}
 			if rec != nil {
-				rec.Frame(w, drained)
+				rec.Frame(g, drained)
 			}
 		}
 		s := &w.Settlement
@@ -144,11 +159,14 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 			p.Immigrants-before.Immigrants, p.Emigrants-before.Emigrants, s.Houses,
 			s.Stock[world.Food]/max(s.DailyNeed(), 1), s.Stock[world.Wood]/world.One, s.Stock[world.Tools]/world.One,
 			w.ForestCover(), crafts*100/max(workers, 1),
-			p.Believers()*100/max(p.Total(), 1), w.God.Power/world.One, s.Council.Policy, notes)
+			p.Believers()*100/max(p.Total(), 1), god.Power/world.One, s.Council.Policy, notes)
 	}
 
+	if len(g.Regions) > 1 {
+		summary(out, g)
+	}
 	if *save != "" {
-		if err := w.Save(*save); err != nil {
+		if err := g.Save(*save); err != nil {
 			return err
 		}
 	}
@@ -156,4 +174,53 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 		return rec.Write(*replay)
 	}
 	return nil
+}
+
+// create makes a small world for one god, or a continent to share.
+func create(seed uint64, people string, god world.Avatar, others int) (*world.Globe, error) {
+	id, err := race.Parse(people)
+	if err != nil {
+		return nil, err
+	}
+	if others < 0 {
+		return world.New(seed, id, god)
+	}
+	g, err := world.NewGlobe(seed, world.Cols, world.Rows)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := g.Enter(god, id); err != nil {
+		return nil, err
+	}
+	for range others {
+		if _, err := g.Host(); err != nil {
+			return nil, err
+		}
+	}
+	return g, nil
+}
+
+// summary shows where every town and god stands at the end.
+func summary(out io.Writer, g *world.Globe) {
+	fmt.Fprintln(out, "\nregion  town          race   ruler     holder    people  food(days)  born  starved   in  out  influence/control")
+	for _, w := range g.Regions {
+		s := &w.Settlement
+		if s.Name == "" {
+			continue
+		}
+		p := &s.People
+		var flocks []string
+		for _, f := range w.Grace.Flocks {
+			flocks = append(flocks, fmt.Sprintf("%s %d%%/%d%%", w.Patron(f.God).Avatar.Name, f.Influence/10, f.Control/10))
+		}
+		fmt.Fprintf(out, "%6d  %-12s  %-5s  %-8s  %-8s  %6d  %10d  %4d  %7d  %3d  %3d  %s\n",
+			w.Index, s.Name, s.Traits().Key, w.God.Avatar.Name, w.Patron(w.Grace.Holder).Avatar.Name, p.Total(),
+			s.Stock[world.Food]/max(s.DailyNeed(), 1), p.Births, p.Starved, p.Immigrants, p.Emigrants, strings.Join(flocks, ", "))
+	}
+	for _, t := range g.Ties {
+		fmt.Fprintf(out, "%s and %s: %s, trust %d\n", g.God(t.A).Avatar.Name, g.God(t.B).Avatar.Name, t.Stance, t.Trust)
+	}
+	for _, c := range g.Contracts {
+		fmt.Fprintf(out, "%s serves %s\n", g.God(c.Vassal).Avatar.Name, g.God(c.Suzerain).Avatar.Name)
+	}
 }

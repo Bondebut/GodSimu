@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/Bondebut/GodSimu/internal/divine"
@@ -19,11 +20,25 @@ func newWorld(t *testing.T, seed uint64) *world.State {
 
 func newWorldOf(t *testing.T, seed uint64, people race.ID) *world.State {
 	t.Helper()
-	w, err := world.New(seed, people, world.Avatar{})
+	g, err := world.New(seed, people, world.Avatar{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return w
+	return only(g)
+}
+
+// alone finds the world a lone region belongs to, so that tests of life in one
+// region need not carry both around.
+var alone sync.Map
+
+func only(g *world.Globe) *world.State {
+	alone.Store(g.Regions[0], g)
+	return g.Regions[0]
+}
+
+func globeOf(w *world.State) *world.Globe {
+	g, _ := alone.Load(w)
+	return g.(*world.Globe)
 }
 
 func runYears(t *testing.T, w *world.State, years int64) {
@@ -33,7 +48,7 @@ func runYears(t *testing.T, w *world.State, years int64) {
 
 func runTicks(t *testing.T, w *world.State, ticks int64) {
 	t.Helper()
-	if err := New().Run(context.Background(), w, ticks); err != nil {
+	if err := New().Run(context.Background(), globeOf(w), ticks); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -42,7 +57,7 @@ func runTicks(t *testing.T, w *world.State, ticks int64) {
 func tend(t *testing.T, w *world.State, years int64) {
 	t.Helper()
 	for range years * world.DaysPerYear {
-		divine.Care(w)
+		divine.Care(globeOf(w), w)
 		runTicks(t, w, world.TicksPerDay)
 	}
 }
@@ -51,9 +66,9 @@ func tend(t *testing.T, w *world.State, years int64) {
 func fingerprint(t *testing.T, w *world.State) string {
 	t.Helper()
 	data, err := json.Marshal(struct {
-		State  *world.State
+		State  *world.Globe
 		Events []world.Event
-	}{w, w.Events})
+	}{globeOf(w), w.Events})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +102,7 @@ func TestResumeFromSave(t *testing.T) {
 	run := func(w *world.State, ticks int64) {
 		for range ticks {
 			if w.Tick%world.TicksPerDay == 0 {
-				divine.Care(w)
+				divine.Care(globeOf(w), w)
 			}
 			runTicks(t, w, 1)
 		}
@@ -102,13 +117,14 @@ func TestResumeFromSave(t *testing.T) {
 		run(w, stop)
 		got := w.DrainEvents()
 		path := filepath.Join(t.TempDir(), "save.json")
-		if err := w.Save(path); err != nil {
+		if err := globeOf(w).Save(path); err != nil {
 			t.Fatal(err)
 		}
-		back, err := world.Load(path)
+		saved, err := world.Load(path)
 		if err != nil {
 			t.Fatal(err)
 		}
+		back := only(saved)
 		run(back, total-stop)
 		got = append(got, back.DrainEvents()...)
 		if fingerprint(t, back) != fingerprint(t, whole) {
@@ -131,7 +147,7 @@ func mustJSON(t *testing.T, v any) string {
 
 func TestLoadRejectsOtherRules(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, 1)
+	w := globeOf(newWorld(t, 1))
 	w.Rules++
 	path := filepath.Join(t.TempDir(), "save.json")
 	if err := w.Save(path); err != nil {
@@ -311,10 +327,10 @@ func TestEverySeedHasASite(t *testing.T) {
 func TestReplayFramesRebuildTheMap(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, 6)
-	rec := NewRecorder(w)
+	rec := NewRecorder(globeOf(w), w.God)
 	for range 30 {
 		runTicks(t, w, world.DaysPerMonth*world.TicksPerDay)
-		rec.Frame(w, w.DrainEvents())
+		rec.Frame(globeOf(w), w.DrainEvents())
 	}
 	looks := make([]int64, len(w.Tiles))
 	for _, f := range rec.replay.Frames {
@@ -334,7 +350,7 @@ func TestCancelStopsBetweenTicks(t *testing.T) {
 	w := newWorld(t, 1)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := New().Run(ctx, w, 5); err == nil || w.Tick != 0 {
+	if err := New().Run(ctx, globeOf(w), 5); err == nil || w.Tick != 0 {
 		t.Fatalf("err %v at tick %d", err, w.Tick)
 	}
 }

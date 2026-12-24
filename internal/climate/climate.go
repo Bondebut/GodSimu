@@ -56,7 +56,7 @@ func (System) Execute(_ context.Context, w *world.State) error {
 	if c.InDrought {
 		c.Rain -= c.DroughtDeficit
 	}
-	switch god := &w.God; {
+	switch god := &w.Grace; {
 	case day < god.RainUntil:
 		c.Rain += CalledRain
 	case day < god.DryUntil && !c.InDrought:
