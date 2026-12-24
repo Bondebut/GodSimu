@@ -14,7 +14,7 @@ var sounds = map[string]func(*rand.Rand) *clip{
 	// The interface.
 	"tap": tap, "open": open, "refused": refused,
 	// News.
-	"prayer": prayer, "goal": goal, "wonder": wonder, "sorrow": sorrow, "built": built,
+	"prayer": prayer, "goal": goal, "wonder": wonder, "sorrow": sorrow, "howl": howl, "built": built,
 	// Miracles.
 	"bloom": bloom, "hearth": hearth, "thunder": thunder, "shield": shield, "restore": restore, "wrath": wrath,
 }
@@ -257,6 +257,20 @@ func sorrow(r *rand.Rand) *clip {
 	c.pad(0, 3, 48, 0.4, 0.3)
 	c.room(0.6)
 	c.level(0.6)
+	return c
+}
+
+// howl is one beast calling and two that answer from further away.
+func howl(r *rand.Rand) *clip {
+	c := newClip(5.5, false)
+	c.noise(r, 0, 5.4, 0.12, 0, func(t float64) (float64, float64, float64) { return swell(t, 5.4, 1.5, 2.5), 200, 900 })
+	for _, call := range [...]struct{ at, note, loud, pan float64 }{{0.1, 64, 0.5, -0.1}, {1.7, 67, 0.22, -0.7}, {2.1, 62, 0.2, 0.7}} {
+		c.glide(call.at, 0.7, call.note-7, call.note+1, call.loud, call.pan)
+		c.flute(r, call.at+0.4, 1.5, call.note+1, call.loud*0.9, call.pan)
+		c.glide(call.at+1.6, 1.2, call.note+1, call.note-6, call.loud*0.8, call.pan)
+	}
+	c.room(0.9)
+	c.level(0.55)
 	return c
 }
 

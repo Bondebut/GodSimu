@@ -9,7 +9,7 @@ const AIR := {"birds": preload("res://sound/birds.ogg"), "wind": preload("res://
 const SHORT := {
 	"tap": preload("res://sound/tap.ogg"), "open": preload("res://sound/open.ogg"), "refused": preload("res://sound/refused.ogg"),
 	"prayer": preload("res://sound/prayer.ogg"), "goal": preload("res://sound/goal.ogg"), "wonder": preload("res://sound/wonder.ogg"),
-	"sorrow": preload("res://sound/sorrow.ogg"), "built": preload("res://sound/built.ogg"),
+	"sorrow": preload("res://sound/sorrow.ogg"), "howl": preload("res://sound/howl.ogg"), "built": preload("res://sound/built.ogg"),
 	"bloom": preload("res://sound/bloom.ogg"), "hearth": preload("res://sound/hearth.ogg"), "thunder": preload("res://sound/thunder.ogg"),
 	"shield": preload("res://sound/shield.ogg"), "restore": preload("res://sound/restore.ogg"), "wrath": preload("res://sound/wrath.ogg"),
 }
@@ -18,6 +18,7 @@ const MIRACLES := {
 }
 const SORROWS := [
 	"FOOD_SHORTAGE", "FLOOD", "BLIGHT", "STORM", "QUAKE", "WILDFIRE", "PLAGUE", "RIOT", "PLOT", "UPRISING", "BUILDING_LOST",
+	"FIGURE_DIED",
 ]
 ## How loud each choice in the menu is.
 const LEVELS := [["ปิด", 0.0], ["เบา", 0.35], ["ดัง", 0.8]]
@@ -163,7 +164,7 @@ func hear(event: Dictionary, region: int) -> void:
 			play("goal")
 		"WONDER_DONE":
 			play("wonder")
-		"WONDER_BEATEN", "WONDER_FELL", "WAR":
+		"WONDER_BEATEN", "WONDER_FELL", "WAR", "TOWN_FELL":
 			play("sorrow")
 		_:
 			if event.region != region:
@@ -172,5 +173,9 @@ func hear(event: Dictionary, region: int) -> void:
 				play("prayer")
 			elif event.event_type == "BUILDING_DONE":
 				play("built")
+			elif event.event_type == "WOLVES":
+				play("howl")
+			elif event.event_type in ["RUINS_FOUND", "FIGURE_ROSE"]:
+				play("goal")
 			elif event.event_type in SORROWS:
 				play("sorrow")

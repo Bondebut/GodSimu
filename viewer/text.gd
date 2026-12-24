@@ -10,6 +10,7 @@ const GUIDE := """คุณเป็นเทพ ไม่ใช่เจ้า�
 5. เปิด "บ้านเมือง" เพื่อดูว่ากลุ่มไหนครองเมือง ใครไม่พอใจ และผู้คนค้นพบอะไรแล้ว
 6. เปิด "แผนที่โลก" กับ "การทูต" เพื่อดูทวีปอื่น เทพองค์อื่น ค้าขาย หรือเป็นพันธมิตร
 7. เปิด "เป้าหมาย" เพื่อดูว่าควรทำอะไรต่อ และดลใจเมืองให้สร้างสิ่งมหัศจรรย์
+8. เปิด "ประวัติ" เพื่ออ่านเรื่องราวของเมืองและของโลก บุคคลสำคัญ และซากเมืองที่ล่มไปแล้ว
 
 เลื่อนแผนที่ด้วยการลาก ซูมด้วยล้อเมาส์หรือสองนิ้ว อ่านหน้านี้อีกครั้งและส่งความเห็นได้ที่ปุ่ม "เมนู" ด้านล่าง"""
 
@@ -20,6 +21,7 @@ const HEADLINES := [
 	"ERA_BEGAN", "GOVERNMENT_CHANGED", "RIOT", "PLOT", "STORM", "QUAKE", "WILDFIRE", "PLAGUE", "PLAGUE_ENDED", "WELLSPRING", "COMET",
 	"PEACE", "PACT_ENDED", "ENEMIES", "WAR", "VASSAL", "REBELLION", "CONTRACT_BROKEN", "CALL_FOR_HELP", "MIRACLE",
 	"DEED", "FEAT", "VISION", "WONDER_DONE", "WONDER_BEATEN", "WONDER_FELL",
+	"TOWN_FELL", "WOLVES", "HERDS_GONE", "FIGURE_ROSE", "FIGURE_DIED", "FIGURE_CAME",
 ]
 
 const SEASONS := ["ฤดูใบไม้ผลิ", "ฤดูร้อน", "ฤดูใบไม้ร่วง", "ฤดูหนาว"]
@@ -135,6 +137,25 @@ const ERAS := {
 	"dawn": "ยุคเริ่มต้น", "tribal": "ยุคชนเผ่า", "kingdom": "ยุคอาณาจักร", "industrial": "ยุคจักรกล", "arcane": "ยุคเวทมนตร์", "divine": "ยุคเทวะ",
 }
 const ERA_BY_NUMBER := ["dawn", "tribal", "kingdom", "industrial", "arcane", "divine"]
+## The herds and the beasts of prey of each climate.
+const ANIMALS := {"temperate": ["กวาง", "หมาป่า"], "south": ["แอนทีโลป", "สิงโต"], "north": ["กวางเรนเดียร์", "หมาป่าหิมะ"]}
+## People of note: what they are called, and what it means for their town.
+const CALLINGS := {
+	"inventor": ["นักประดิษฐ์", "งานช่างได้มากขึ้น 12% และเมืองค้นพบวิชาจากงานช่างเร็วขึ้นครึ่งหนึ่ง"],
+	"hero": ["ผู้กล้า", "สัตว์ร้ายที่บุกเมืองทำร้ายใครไม่ได้ และผู้คนเชื่อฟังผู้ปกครองมากขึ้น"],
+	"explorer": ["นักสำรวจ", "หาของป่าได้มากขึ้น 10% และมีโอกาสพบซากเมืองเก่าเป็นสองเท่า"],
+	"magnate": ["พ่อค้าผู้มั่งคั่ง", "พ่อค้าทั้งเมืองทำงานได้มากขึ้นหนึ่งในสี่"],
+	"saint": ["นักบุญ", "ผู้คนศรัทธาเทพที่เขานับถือลึกซึ้งขึ้น"],
+	"sage": ["มหาปราชญ์", "นักปราชญ์ทั้งเมืองทำงานได้มากขึ้นหนึ่งในสี่"],
+	"rebel": ["ผู้นำกบฏ", "ปลุกความไม่พอใจ ถ้าเมืองเดือดนานพอจะยึดอำนาจ แต่ถ้าผู้คนพอใจจะเลิกไปเอง"],
+}
+const CALLING_BY_NUMBER := ["none", "inventor", "hero", "explorer", "magnate", "saint", "sage", "rebel"]
+## How a town came to its end.
+const ENDS := {
+	"forgotten": "ไม่มีใครรู้ว่าล่มเพราะอะไร", "dwindled": "ล่มเพราะไม่เหลือผู้คน", "famine": "ล่มเพราะความอดอยาก", "sickness": "ล่มเพราะโรคระบาด",
+	"beasts": "ล่มเพราะสัตว์ร้าย", "frost": "ล่มเพราะความหนาว",
+}
+const END_BY_NUMBER := ["forgotten", "dwindled", "famine", "sickness", "beasts", "frost"]
 ## In the order of world.Art: the name, and what it does.
 const ARTS := [
 	["ปลูกพืชหมุนเวียน", "ดินฟื้นเร็วขึ้น"], ["ชลประทาน", "ผลผลิตทนแล้งขึ้น"], ["การแพทย์", "คนตายน้อยลง โรคระบาดเบาลง"],
@@ -282,6 +303,36 @@ static func town(region: float, scene: Dictionary) -> String:
 	return name if name != "" else "แดน %d" % (region + 1)
 
 
+static func calling(number_: float) -> String:
+	return CALLINGS[CALLING_BY_NUMBER[int(number_)]][0]
+
+
+## What the herds and the beasts of prey of a region are.
+static func animals(region: float, scene: Dictionary) -> Array:
+	return ANIMALS[zone(int(region), scene)]
+
+
+## Tells a line of history. Of some things only the first is written down: the first
+## in the town, or in the world's own history the first anywhere.
+static func history(line: Dictionary, scene: Dictionary, of_world: bool) -> String:
+	var p: Dictionary = line.get("p", {})
+	var who: String = line.get("n", "")
+	match line.k:
+		"SETTLEMENT_FOUNDED":
+			if p.has("from"):
+				return "ผู้คน %d คนจาก %s มาก่อตั้ง %s" % [p.population, town(p.from, scene), who]
+			return "ก่อตั้ง %s มีคน %d คน" % [who, p.population] if p.has("population") else "ก่อตั้ง %s" % who
+		"HARVEST": return "เก็บเกี่ยวครั้งแรก ได้อาหาร %s หน่วย" % number(p.food)
+		"BUILDING_DONE": return "สร้าง%sหลังแรก" % BUILDINGS[BUILDING_BY_NUMBER[int(p.building)]]
+		"MIRACLE": return "%sทำปาฏิหาริย์ \"%s\" ที่นี่เป็นครั้งแรก" % [god(p.god, scene), POWERS[POWER_BY_NUMBER[int(p.power)]][0]]
+	var event := {"event_type": line.k, "payload": p, "name": who, "gods": line.get("g", []), "region": line.region}
+	if of_world and line.k in ["TIER_CHANGED", "ERA_BEGAN"]:
+		return "%sเป็นแห่งแรกของโลก" % _tell(event, scene)
+	if of_world and line.k == "DISCOVERY":
+		return ("ฟื้นวิชา%sจากซากเมืองเป็นแห่งแรกของโลก" if p.heard == 2 else "ค้นพบวิชา%sเป็นแห่งแรกของโลก") % ARTS[int(p.art)][0]
+	return _tell(event, scene)
+
+
 ## Tells one event. The scene knows who is who. What happens outside the region on
 ## screen begins with the name of its town.
 static func describe(event: Dictionary, scene: Dictionary) -> String:
@@ -297,7 +348,8 @@ static func _tell(event: Dictionary, scene: Dictionary) -> String:
 	var ruler := god(scene.globe.regions[int(event.region)].ruler, scene) if event.region >= 0 else ""
 	var gods: Array = event.get("gods", []).map(func(id): return god(id, scene))
 	match event.event_type:
-		"SETTLEMENT_FOUNDED": return "ก่อตั้งถิ่นฐาน %d คน" % p.population
+		"SETTLEMENT_FOUNDED": return "ก่อตั้ง %s มีคน %d คน" % [who, p.population]
+		"TOWN_FELL": return "%s ร้างลง%s %s" % [who, "หลังตั้งมา %d ปี" % p.years if p.years > 0 else "ในปีแรก", ENDS[END_BY_NUMBER[int(p.end)]]]
 		"HARVEST": return "เก็บเกี่ยวอาหาร %s หน่วย จาก %d แปลง" % [number(p.food), p.fields]
 		"DROUGHT_STARTED": return "เกิดภัยแล้ง ฝนหาย %d%%" % p.rain_lost_percent
 		"DROUGHT_ENDED": return "ภัยแล้งสิ้นสุด"
@@ -343,7 +395,24 @@ static func _tell(event: Dictionary, scene: Dictionary) -> String:
 			return text
 		"BLIGHT": return "โรคพืชทำลายผลผลิต %d%%" % p.lost_percent
 		"VEIN_FOUND": return "พบสายแร่เหล็กใหม่"
-		"RUINS_FOUND": return "พบซากอารยธรรมเก่า ได้เครื่องมือ %d ชิ้น และความรู้ %d" % [p.tools, p.knowledge]
+		"RUINS_FOUND": return "พบซาก %s เมืองของ%sที่ร้างมา %s ปี ได้เครื่องมือ %d ชิ้น และความรู้ %d" % [who, RACES.values()[int(p.race)], number(p.years), p.tools, p.knowledge]
+		"HERDS_TEEMING": return "ฝูง%sมีมากจนเต็มทุ่ง ราว %s ตัว ล่าได้ง่าย แต่หญ้าจะหมดเร็ว" % [animals(event.region, scene)[0], number(p.heads)]
+		"PASTURE_BARE": return "ฝูง%sกินหญ้าจนทุ่งโล่ง อีกไม่นานจะอดตายไปมาก" % animals(event.region, scene)[0]
+		"HERDS_GONE": return "%sเหลือน้อย ราว %s ตัว พรานกลับบ้านมือเปล่าบ่อยขึ้น" % [animals(event.region, scene)[0], number(p.heads)]
+		"HERDS_BACK": return "ฝูง%sกลับมาแล้ว ราว %s ตัว" % [animals(event.region, scene)[0], number(p.heads)]
+		"WOLVES":
+			var text := "%sหิวโซบุกเข้าเมือง เสียอาหาร %s หน่วย " % [animals(event.region, scene)[1], number(p.food)]
+			if who != "":
+				return text + "แต่ %s ไล่ไปได้โดยไม่มีใครตาย" % who
+			return text + ("มีคนตาย %d คน" % p.dead if p.dead > 0 else "ชาวเมืองช่วยกันไล่ไปได้")
+		"FIGURE_ROSE":
+			if CALLING_BY_NUMBER[int(p.calling)] == "rebel":
+				return "%s วัย %d ปี ลุกขึ้นเป็นผู้นำของคนที่ไม่พอใจ" % [who, p.age]
+			return "%s วัย %d ปี กลายเป็น%sที่ทั้งเมืองพูดถึง" % [who, p.age, calling(p.calling)]
+		"FIGURE_DIED": return "%s %sของเมือง เสียชีวิตในวัย %d ปี" % [who, calling(p.calling), p.age]
+		"FIGURE_LEFT": return "%s %sของเมือง ย้ายไปอยู่ที่อื่นกับครอบครัว" % [who, calling(p.calling)]
+		"FIGURE_CAME": return "%s %sชื่อดังจากเมืองอื่น ย้ายมาอยู่ที่นี่" % [who, calling(p.calling)]
+		"REBEL_RESTED": return "%s เลิกก่อกบฏ เพราะผู้คนพอใจและไม่มีใครตามแล้ว" % who
 		"PROPHECY": return "%s ทำนายว่าอีก %d วันจะ%s" % [who, p.days, OMENS[int(p.omen)]]
 		"ECLIPSE": return "สุริยุปราคาเหนือทั้งโลก ผู้คนหันมองเทพของตน"
 		"COMET": return "ดาวหางพาดผ่านฟ้า เทพทุกองค์ได้พลังเพิ่ม %d" % p.power
@@ -357,11 +426,11 @@ static func _tell(event: Dictionary, scene: Dictionary) -> String:
 		"BITTER_WINTER": return "หนาวจัดผิดปกติ จะอยู่ราว %d วัน" % p.days
 		"WELLSPRING": return "พบบ่อเวทมนตร์ผุดขึ้นใกล้เมือง"
 		"REFUGEES": return "ผู้ลี้ภัย %d คนมาขออาศัย และเมืองรับไว้" % p.people
-		"DISCOVERY": return "%s%s (%s)" % ["เรียนรู้จากเมืองอื่น: " if p.heard > 0 else "ค้นพบ", ARTS[int(p.art)][0], ARTS[int(p.art)][1]]
+		"DISCOVERY": return "%s%s (%s)" % [["ค้นพบ", "เรียนรู้จากเมืองอื่น: ", "เรียนรู้จากซากเมือง: "][int(p.heard)], ARTS[int(p.art)][0], ARTS[int(p.art)][1]]
 		"ERA_BEGAN": return "เข้าสู่%s" % ERAS[ERA_BY_NUMBER[int(p.era)]]
 		"GOVERNMENT_CHANGED":
 			var text: String = "%s%s เปลี่ยนการปกครองเป็น%s" % [BLOCS[BLOC_BY_NUMBER[int(p.to)]][0], "ยึดอำนาจ" if p.forced > 0 else "ขึ้นครองเมือง", BLOCS[BLOC_BY_NUMBER[int(p.to)]][1]]
-			return text
+			return "%s นำ%s" % [who, text] if who != "" else text
 		"NEW_LEADER": return "%s ขึ้นเป็น%s%s" % [who, LEADERS[int(p.rule)], " สืบต่อจากพ่อแม่" if p.heir > 0 else ""]
 		"RIOT": return "ชาวบ้านก่อจลาจล แบ่งเงินจากคลังไป %s เหรียญ" % number(p.coins)
 		"STRIKE": return "ช่างหยุดงานประท้วง %d วัน" % p.days
@@ -396,7 +465,7 @@ static func _tell(event: Dictionary, scene: Dictionary) -> String:
 		"DEED": return "%sบรรลุเป้าหมาย: %s ได้ศรัทธา %s" % [god(p.god, scene), DEEDS.values()[int(p.deed)][0], number(p.faith)]
 		"FEAT":
 			var text := "ทั้งโลกร่วมกันบรรลุ \"%s\" เทพทุกองค์ได้ศรัทธา %s" % [FEATS.values()[int(p.feat)][0], number(p.faith)]
-			return text + (" ผู้ทำมากที่สุดคือ%s" % gods[0] if event.gods[0] > 0 else "")
+			return text + (" ผู้ทำมากที่สุดคือ %s" % gods[0] if event.gods[0] > 0 else "")
 		"VISION": return "ชาวเมืองฝันเห็น%s และตั้งใจจะสร้างให้เป็นจริง" % BUILDINGS[BUILDING_BY_NUMBER[int(p.building)]]
 		"VISION_FADED": return "ความฝันถึง%sจางหายไป" % BUILDINGS[BUILDING_BY_NUMBER[int(p.building)]]
 		"WONDER_DONE": return "%s สร้าง%sสำเร็จ มีแห่งเดียวในโลก" % [town(p.region, scene), BUILDINGS[BUILDING_BY_NUMBER[int(p.building)]]]

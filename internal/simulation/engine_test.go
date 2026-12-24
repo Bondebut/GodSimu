@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Bondebut/GodSimu/internal/divine"
+	"github.com/Bondebut/GodSimu/internal/population"
 	"github.com/Bondebut/GodSimu/internal/race"
 	"github.com/Bondebut/GodSimu/internal/world"
 )
@@ -323,10 +324,7 @@ func TestLandHealsWhenPeopleAreGone(t *testing.T) {
 	w := newWorld(t, 5)
 	runYears(t, w, 60)
 	cut := w.ForestCover()
-	people, market := &w.Settlement.People, &w.Settlement.Market
-	people.Remove(func(*world.Person) bool { return true })
-	people.Households = nil
-	market.CoinsOut = market.CoinsIn - market.Treasury
+	population.Forsake(w, world.Dwindled)
 	runYears(t, w, 60)
 	s := &w.Settlement
 	if s.Tier != world.Abandoned || s.Houses != 0 {

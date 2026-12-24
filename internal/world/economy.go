@@ -76,11 +76,11 @@ const (
 	SkillGain = 20
 )
 
-// Talent is how good this people is at a job, by race and by what their
-// civilization has become, per thousand.
+// Talent is how good this people is at a job, by race, by what their civilization
+// has become and by whom they look up to, per thousand.
 func (s *Settlement) Talent(j Job) int64 {
 	t := s.gift(j)
-	t = t * (One + s.Lore.gain(j) + Boons[s.Politics.Rule].gain(j)) / One
+	t = t * (One + s.Lore.gain(j) + Boons[s.Politics.Rule].gain(j) + s.inspired(j)) / One
 	if j == Miner && s.Vein {
 		t = t * (One + VeinGain) / One
 	}

@@ -34,6 +34,10 @@ type Person struct {
 	// Piety is an inborn leaning towards belief, One being usual. Zero means the
 	// person has yet to be brought to the faith or the old ways.
 	Piety int64 `json:"piety,omitempty"`
+	// Calling and Known are what a person of note on the road is known for, and
+	// since which day. At home the town keeps that itself.
+	Calling Calling `json:"calling,omitempty"`
+	Known   int64   `json:"known,omitempty"`
 }
 
 // Household shares a purse and a name.

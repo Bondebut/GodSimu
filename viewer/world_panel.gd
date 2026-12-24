@@ -45,7 +45,7 @@ func _ready() -> void:
 	side.add_child(scroll)
 	for part in [facts, sways, trade]:
 		news.add_child(part)
-	news.add_child(Ui.label("สีพื้น: ผู้ปกครอง · ลายเฉียง: ผู้ที่คนเชื่อฟังจริง\nเส้นประ: กองคาราวาน · จุดแดง: กำลังขาดอาหาร · ดาว: มีสิ่งมหัศจรรย์", 13))
+	news.add_child(Ui.label("สีพื้น: ผู้ปกครอง · ลายเฉียง: ผู้ที่คนเชื่อฟังจริง\nเส้นประ: กองคาราวาน · จุดแดง: กำลังขาดอาหาร · ดาว: มีสิ่งมหัศจรรย์\nเสาหัก: ซากเมือง (สีจาง: ยังไม่มีใครสำรวจ)", 13))
 	var buttons := Ui.row(10)
 	buttons.add_child(look)
 	buttons.add_child(Ui.button("ปิดแผนที่", func(): closed.emit()))
@@ -63,6 +63,10 @@ func setup(new_scene: Dictionary, is_live: bool) -> void:
 ## Wonders are lists of names by region.
 func show_wonders(standing: Dictionary) -> void:
 	map.wonders = standing
+
+
+func show_ruins(ruins: Array) -> void:
+	map.ruins = ruins
 
 
 func show_globe(new_globe: Dictionary) -> void:
@@ -108,6 +112,9 @@ func refresh() -> void:
 		lines.append("เมืองร้าง ต้องรอให้ผืนดินฟื้นก่อน")
 	else:
 		lines.append("ไม่มีที่ราบใกล้น้ำพอจะตั้งเมือง")
+	for ruin: Dictionary in map.ruins:
+		if ruin.region == map.chosen:
+			lines.append("ซาก %s เมืองของ%s ร้างมา %s ปี" % [ruin.name, Text.RACES[ruin.race], Text.number((scene.day - ruin.fell) / scene.days_per_year)] if ruin.known else "มีซากโบราณที่ยังไม่มีใครสำรวจ")
 	facts.text = "\n".join(lines)
 	_show_sways(r.flocks if settled else [])
 	trade.visible = settled

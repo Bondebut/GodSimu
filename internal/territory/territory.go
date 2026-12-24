@@ -5,6 +5,7 @@ package territory
 import (
 	"github.com/Bondebut/GodSimu/internal/divine"
 	"github.com/Bondebut/GodSimu/internal/economy"
+	"github.com/Bondebut/GodSimu/internal/figures"
 	"github.com/Bondebut/GodSimu/internal/population"
 	"github.com/Bondebut/GodSimu/internal/religion"
 	"github.com/Bondebut/GodSimu/internal/world"
@@ -40,6 +41,15 @@ const (
 	ColonyWood   = 400 * world.One
 	// ColonyDay is late in winter, in time for the first sowing.
 	ColonyDay = world.DaysPerYear - world.DaysPerMonth
+	// Few is the size below which a young town may be given up, GiveUp the chance per
+	// thousand each month that it is while it is starving, sick, freezing or beset by
+	// beasts, and GiveUpWinter the same for no more than an ordinary winter.
+	Few          = 75
+	GiveUp       = 150
+	GiveUpWinter = 12
+	// Settlers is the chance that whoever leads people out to found a town makes a
+	// name as an explorer, per ten thousand.
+	Settlers = 5000
 	// KeepFree is how many good regions are left for gods yet to come.
 	KeepFree = 3
 )
@@ -54,6 +64,7 @@ func Run(g *world.Globe) {
 	if g.Day()%world.DaysPerMonth == 0 {
 		for _, w := range g.Regions {
 			slip(g, w)
+			forsake(g, w)
 		}
 		reseat(g)
 	}
@@ -76,7 +87,14 @@ func control(g *world.Globe, w *world.State) {
 		} else {
 			steps := int64(g.Steps(w.Index, w.God.Seat))
 			towns := int64(len(g.Realm(w.Ruler)))
-			f.Control = max(grace.Authority+Custom+world.Boons[w.Settlement.Politics.Rule].Hold-w.Settlement.Politics.Unrest/5-steps*PerStep-max(towns-Light, 0)*PerTown, 0)
+			hold := world.Boons[w.Settlement.Politics.Rule].Hold - w.Settlement.Politics.Unrest/5
+			if w.Settlement.Famous(world.Hero) {
+				hold += world.HeroHold
+			}
+			if w.Settlement.Famous(world.Rebel) {
+				hold -= world.RebelHold
+			}
+			f.Control = max(grace.Authority+Custom+hold-steps*PerStep-max(towns-Light, 0)*PerTown, 0)
 		}
 		if f.Control > most || f.Control == most && f.God == w.Ruler {
 			grace.Holder, most = f.God, f.Control
@@ -115,6 +133,32 @@ func slip(g *world.Globe, w *world.State) {
 	}
 	g.Warm(from, to, -200)
 	w.Emit("LAND_CHANGED_HANDS", map[string]int64{"from": int64(from), "to": int64(to)})
+}
+
+// forsake lets the last people of a young town that has met with more than it can
+// bear pack up and go home. A god's first town holds on whatever comes, and so does
+// one under a god's shield.
+func forsake(g *world.Globe, w *world.State) {
+	s := &w.Settlement
+	if !w.Settled() || w.Ruler != 0 && w.God.Seat == w.Index || s.People.Total() >= Few || s.Tier != world.Outpost || g.Day() < w.Grace.ShieldUntil {
+		return
+	}
+	var end world.End
+	var chance int64
+	try := func(when bool, why world.End, odds int64) {
+		if when && odds > chance {
+			end, chance = why, odds
+		}
+	}
+	try(w.Season() == world.Winter, world.Frost, GiveUpWinter)
+	try(g.Day() < w.Climate.BitterUntil, world.Frost, GiveUp)
+	try(w.Wild.Raided > 0 && g.Day()-w.Wild.Raided < world.DaysPerMonth*2, world.Beasts, GiveUp)
+	try(s.Hungry, world.Famine, GiveUp)
+	try(s.Sick > 0, world.Sickness, GiveUp)
+	if chance == 0 || world.NewRand(w.Seed, world.StreamColony, -g.Tick).Intn(1000) >= chance {
+		return
+	}
+	population.Forsake(w, end)
 }
 
 // reseat moves a god whose first town has died to the largest one left.
@@ -181,7 +225,7 @@ func settle(w *world.State, families []world.Family) int64 {
 			religion.Teach(w, f.Members[i].Creed)
 		}
 	}
-	return population.Arrive(&w.Settlement, families)
+	return population.Arrive(w, families)
 }
 
 // colonize lets crowded towns send settlers to empty land nearby. Their god rules
@@ -263,7 +307,7 @@ func found(g *world.Globe, home, to *world.State, r *world.Rand) {
 			going += size[h]
 		}
 	}
-	population.Leave(s, gone)
+	population.Leave(home, gone)
 	families := s.Abroad.Leaving
 	s.Abroad.Leaving = nil
 
@@ -271,8 +315,10 @@ func found(g *world.Globe, home, to *world.State, r *world.Rand) {
 	to.Settlement.Lore = s.Lore // they take what they know with them
 	to.Settlement.Lore.Era = world.Dawn
 	g.Crown(to, home.Ruler)
-	settle(to, families)
 	t := &to.Settlement
+	to.Record(g.Day(), t.Name, "SETTLEMENT_FOUNDED", map[string]int64{"population": going, "from": int64(home.Index)})
+	settle(to, families)
+	figures.Rise(to, world.Explorer, Settlers, func(n *world.Person) bool { return n.Spouse != 0 })
 	food, wood := going*to.Stores(), int64(ColonyWood)
 	s.Stock[world.Food] -= food
 	s.Stock[world.Wood] -= wood

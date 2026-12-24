@@ -4,6 +4,7 @@ package population
 import (
 	"context"
 
+	"github.com/Bondebut/GodSimu/internal/figures"
 	"github.com/Bondebut/GodSimu/internal/race"
 	"github.com/Bondebut/GodSimu/internal/world"
 )
@@ -128,7 +129,7 @@ func deaths(r *world.Rand, w *world.State) {
 		}
 	}
 	if len(dead) > 0 {
-		Bury(s, dead)
+		Bury(w, dead)
 	}
 }
 
@@ -207,10 +208,17 @@ func Welcome(w *world.State, r *world.Rand, families int64) int64 {
 	return families * 4
 }
 
-// leave sends some families away, for hunger or for want of land.
+// leave sends some families away, for hunger or for want of land. Whoever the town
+// looks up to is begged to stay, and does.
 func leave(w *world.State, r *world.Rand, rate int64) {
 	s := &w.Settlement
 	p := &s.People
+	stays := map[int64]bool{}
+	for _, f := range s.Figures {
+		if n := p.Person(f.Person); n != nil {
+			stays[n.Home] = true
+		}
+	}
 	gone := map[int64]bool{}
 	for i := range p.Households {
 		h := &p.Households[i]
@@ -218,9 +226,9 @@ func leave(w *world.State, r *world.Rand, rate int64) {
 		if h.Coins < world.CoinsPerSettler {
 			chance *= 2
 		}
-		gone[h.ID] = r.Intn(1000) < chance
+		gone[h.ID] = r.Intn(1000) < chance && !stays[h.ID]
 	}
-	if left := Leave(s, gone); left > 0 {
+	if left := Leave(w, gone); left > 0 {
 		kind := "PEOPLE_LEFT"
 		if p.Nutrition >= leaveBelow {
 			kind = "LAND_SEEKERS"
@@ -231,7 +239,9 @@ func leave(w *world.State, r *world.Rand, rate int64) {
 
 // Leave sends the chosen households out onto the road with all they own, and
 // returns how many people went.
-func Leave(s *world.Settlement, gone map[int64]bool) int64 {
+func Leave(w *world.State, gone map[int64]bool) int64 {
+	figures.Depart(w, gone)
+	s := &w.Settlement
 	p := &s.People
 	for i := range p.Households {
 		h := &p.Households[i]
@@ -256,9 +266,10 @@ func Leave(s *world.Settlement, gone map[int64]bool) int64 {
 	return left
 }
 
-// Arrive takes in families from elsewhere. They bring their coins, their faith and
-// their trades.
-func Arrive(s *world.Settlement, families []world.Family) int64 {
+// Arrive takes in families from elsewhere. They bring their coins, their faith,
+// their trades and their good name.
+func Arrive(w *world.State, families []world.Family) int64 {
+	s := &w.Settlement
 	p := &s.People
 	var came int64
 	for _, f := range families {
@@ -276,6 +287,7 @@ func Arrive(s *world.Settlement, families []world.Family) int64 {
 		for i := first; i < len(p.Persons); i++ {
 			n := &p.Persons[i]
 			n.Mother, n.Father, n.Spouse = ids[n.Mother], ids[n.Father], ids[n.Spouse]
+			figures.Greet(w, n.ID)
 		}
 	}
 	p.Immigrants += came
@@ -288,10 +300,13 @@ func updateTier(w *world.State) {
 	s := &w.Settlement
 	n := s.People.Total()
 	before := s.Tier
+	s.Peak = max(s.Peak, n)
+	if n == 0 {
+		w.Fall(ending(w))
+		return
+	}
 	secure := s.Stock[world.Food] >= s.DailyNeed()*90 && s.Houses*world.BedsPerHouse*10 >= n*9
 	switch {
-	case n == 0:
-		s.Tier, s.Fell = world.Abandoned, w.Day()
 	case s.Tier == world.Outpost && n >= 100 && secure:
 		s.Tier = world.Village
 	case s.Tier == world.Village && n >= 400 && secure && s.Has(world.MarketPlace) > 0 && s.Has(world.TownHall) > 0:
@@ -304,4 +319,29 @@ func updateTier(w *world.State) {
 	if s.Tier != before {
 		w.Emit("TIER_CHANGED", map[string]int64{"from": int64(before), "to": int64(s.Tier), "population": n})
 	}
+}
+
+// ending is what the last of the people died of.
+func ending(w *world.State) world.End {
+	s := &w.Settlement
+	switch {
+	case s.Sick > 0:
+		return world.Sickness
+	case s.People.Nutrition < 600_000:
+		return world.Famine
+	case s.People.Warmth < 600_000:
+		return world.Frost
+	}
+	return world.Dwindled
+}
+
+// Forsake has everyone pack up and go, and leaves the town to fall down.
+func Forsake(w *world.State, end world.End) int64 {
+	all := map[int64]bool{}
+	for _, h := range w.Settlement.People.Households {
+		all[h.ID] = true
+	}
+	left := Leave(w, all)
+	w.Fall(end)
+	return left
 }

@@ -25,7 +25,7 @@ import (
 )
 
 // Release names this build to players and in the records it keeps.
-const Release = "0.7.0-early-access"
+const Release = "0.8.0-early-access"
 
 // RealTick is the time a tick takes when the world runs at its own pace: a world
 // year in 7.5 days.
@@ -261,7 +261,7 @@ func (l *World) hears(god *world.God, e *world.Event) bool {
 	switch e.Type {
 	case "OFFER", "OFFER_DECLINED":
 		return slices.Contains(e.Gods, god.ID)
-	case "LAND_CHANGED_HANDS", "UPRISING", "VISION":
+	case "LAND_CHANGED_HANDS", "UPRISING", "VISION", "TOWN_FELL":
 		return true
 	case "DEED":
 		return e.Payload["god"] == int64(god.ID)

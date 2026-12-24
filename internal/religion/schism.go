@@ -171,7 +171,7 @@ func quarrel(w *world.State, r *world.Rand) {
 			gone[n.Home] = outside && r.Intn(1000) < StrifeLeaves
 		}
 	}
-	left := population.Leave(s, gone)
+	left := population.Leave(w, gone)
 	w.Emit("STRIFE", map[string]int64{"people": left, "major": int64(major), "population": p.Total()})
 }
 

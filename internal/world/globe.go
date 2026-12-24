@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -35,9 +36,13 @@ type Globe struct {
 	Unrest  int64               `json:"unrest,omitempty"`
 	// Unread is set on a world from before there were deeds. What it had already
 	// done is then noted without a word.
-	Unread    bool  `json:"unread,omitempty"`
-	NextOffer int64 `json:"next_offer"`
-	NextEvent int64 `json:"next_event"`
+	Unread bool `json:"unread,omitempty"`
+	// Annals is the history of the whole world, and Read the last line of each
+	// region's own that has been looked at for it.
+	Annals    Annals  `json:"annals"`
+	Read      []int64 `json:"read,omitempty"`
+	NextOffer int64   `json:"next_offer"`
+	NextEvent int64   `json:"next_event"`
 
 	// Events is news of the whole world, an outbox like State.Events.
 	Events []Event `json:"-"`
@@ -119,6 +124,7 @@ func (g *Globe) Apart(a, b *State) int64 {
 func (g *Globe) Tell(kind string, payload map[string]int64, gods ...int) {
 	g.NextEvent++
 	g.Events = append(g.Events, Event{ID: g.NextEvent, Tick: g.Tick, Type: kind, Payload: payload, Region: -1, Gods: gods})
+	g.Annals.write(Entry{Day: g.Day(), Kind: kind, Payload: payload, Gods: gods}, renown)
 }
 
 // DrainEvents returns the pending events of every region and of the world in the
@@ -171,13 +177,71 @@ func Load(path string) (*Globe, error) {
 	if g.Rules < OldestRules || g.Rules > RulesVersion {
 		return nil, fmt.Errorf("%s was saved under rules version %d, this build can continue %d to %d", path, g.Rules, OldestRules, RulesVersion)
 	}
-	g.Unread = g.Unread || g.Rules < 7
-	g.Rules = RulesVersion
 	if err := g.check(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	g.Unread = g.Unread || g.Rules < 7
+	if g.Rules < 8 {
+		g.Annals.Told = map[string]bool{}
+		for _, w := range g.Regions {
+			w.recall()
+			maps.Copy(g.Annals.Told, w.Annals.Told)
+		}
+		for _, god := range g.Gods {
+			if god.Left != nil {
+				god.Left.Herds = g.Standing(god).Herds // nobody had counted them
+			}
+		}
+	}
+	g.Rules = RulesVersion
 	g.wire()
 	return g, nil
+}
+
+// recall gives a region from before there was wildlife or history what it would have
+// had: animals, the ruins of the ancients, and the little that is still known of the
+// towns that have stood there.
+func (w *State) recall() {
+	w.Rewild()
+	w.Haunt()
+	s := &w.Settlement
+	if s.Name == "" {
+		return
+	}
+	s.Peak = s.People.Total()
+	w.Record(s.Founded, s.Name, "SETTLEMENT_FOUNDED", nil)
+	w.catchUp()
+	if !w.Settled() {
+		w.Ruins = append(w.Ruins, Ruin{
+			Name: s.Name, Race: s.Race, Founded: s.Founded, Fell: s.Fell,
+			Era: s.Lore.Era, Arts: s.Lore.Known, End: Dwindled, X: s.X, Y: s.Y,
+		})
+		w.Record(s.Fell, s.Name, "TOWN_FELL", map[string]int64{"years": (s.Fell - s.Founded) / DaysPerYear, "end": int64(Dwindled)})
+	}
+}
+
+// catchUp crosses off the firsts that the town must have had before its history was
+// begun.
+func (w *State) catchUp() {
+	s, a := &w.Settlement, &w.Annals
+	a.over("HARVEST", 0)
+	for _, b := range s.Buildings {
+		a.over("BUILDING_DONE", int64(b.Kind))
+	}
+	for p := range PowerCount {
+		a.over("MIRACLE", int64(p))
+	}
+	for t := Outpost; t <= s.Tier; t++ {
+		a.over("TIER_CHANGED", int64(t))
+	}
+	for e := Dawn; e <= s.Lore.Era; e++ {
+		a.over("ERA_BEGAN", int64(e))
+	}
+	for art, known := range s.Lore.Known {
+		if known {
+			a.over("DISCOVERY", int64(art))
+		}
+	}
 }
 
 // check looks for damage that would make the rules reach outside the world.

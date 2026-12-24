@@ -22,6 +22,7 @@ var lands := 1
 var zones: Array = []
 var globe := {}
 var wonders := {} # names by region
+var ruins: Array = []
 var chosen := 0
 var on_screen := 0
 
@@ -106,6 +107,8 @@ func _draw() -> void:
 		draw_texture_rect_region(texture, Rect2(_corner() + _shore(land) * side, Vector2(span, rows) * side), Rect2(Vector2(land * picture.x, 0), picture))
 	for i in globe.regions.size():
 		_draw_region(i)
+	for r: Dictionary in ruins:
+		_draw_ruin(_corner() + (_cell(int(r.region)) * REGION_TILES + Vector2(r.x, r.y)) * _scale(), r.known)
 	for c in globe.caravans:
 		var from := _place(int(c.from))
 		var to := _place(int(c.to))
@@ -160,6 +163,17 @@ func _draw_town(i: int) -> void:
 			else:
 				draw_string(font, spot, line, HORIZONTAL_ALIGNMENT_CENTER, _square(i).size.x, letters, ink)
 			spot.y += letters + 2
+
+
+## Three broken pillars, fainter while nobody has been there.
+func _draw_ruin(at: Vector2, known: bool) -> void:
+	var ink := Color(0.07, 0.1, 0.14, 0.9 if known else 0.45)
+	var stone := Color(0.95, 0.92, 0.84, 1.0 if known else 0.6)
+	var parts: Array[Rect2] = [Rect2(-6, -6, 3, 6), Rect2(-1.5, -10, 3, 10), Rect2(3, -4, 3, 4), Rect2(-7, 0, 14, 2.5)]
+	for part in parts:
+		draw_rect(Rect2(at + part.position, part.size).grow(1.2), ink)
+	for part in parts:
+		draw_rect(Rect2(at + part.position, part.size), stone)
 
 
 func _draw_star(at: Vector2, radius: float) -> void:

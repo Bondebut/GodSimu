@@ -17,23 +17,28 @@ const Settings := preload("res://settings.gd")
 const Dialog := preload("res://dialog.gd")
 const DiplomacyPanel := preload("res://diplomacy_panel.gd")
 const AimsPanel := preload("res://aims_panel.gd")
+const HistoryPanel := preload("res://history_panel.gd")
 const Coach := preload("res://coach.gd")
 const Sound := preload("res://sound.gd")
 
 const SAMPLE := "res://sample_replay.json"
-const VERSION := 7
+const VERSION := 8
 const SPEEDS: Array[float] = [2, 6, 15] # months per second
 const PACES := [[0, "หยุด"], [-1, "เวลาจริง"], [1, "1 วัน/วิ"], [5, "5 วัน/วิ"], [30, "1 เดือน/วิ"]]
 const LOG_LINES := 6
 const TAP := 10.0 # pixels a finger may slip and still tap
 const COMPACT := 600.0 # below this height there is room for one thing at a time
 const ROOMY := 1200.0 # from this width there is room between the two sides
+## How the buttons at the bottom look, from roomy to tight: their least width, the gap
+## between them and the size of the letters.
+const BUTTONS := [[80, 10, 17], [66, 7, 17], [56, 6, 15], [48, 4, 14]]
 const FIRST_POWER := 1 # the power the lesson uses, by number: growth
 const DRAG := 80.0 # pixels that count as having moved the map
 const CHEER := 5.0 # seconds
 const FINGER := 1500 # how close in milli-tiles a second tap has to be to mean the first
 
 @onready var world: Node2D = $World
+@onready var herds: Node2D = $Herds
 @onready var effects: Node2D = $Effects
 @onready var camera: Camera2D = $Camera
 @onready var ui: CanvasLayer = $UI
@@ -85,6 +90,7 @@ var society_panel := SocietyPanel.new()
 var world_panel := WorldPanel.new()
 var diplomacy_panel := DiplomacyPanel.new()
 var aims_panel := AimsPanel.new()
+var history_panel := HistoryPanel.new()
 var coach := Coach.new()
 var sound := Sound.new()
 var did := {} # what the player has done since the current step of the lesson began
@@ -104,8 +110,10 @@ var diplomacy_button: Button
 var god_button: Button
 var faith_button: Button
 var society_button: Button
+var history_button: Button
 var goods: GridContainer
 var jobs: GridContainer
+var nature: Array[Ui.Meter] = [] # grass, herds, beasts of prey and what was hunted
 var family: Label
 var slider: HSlider
 var play_button: Button
@@ -119,6 +127,7 @@ var journal_box: PanelContainer
 var pace_box: PanelContainer
 var pace_toggle: Button
 var bar := Ui.row(8)
+var fitted := [] # what the buttons were last made to fit
 var middle := Control.new() # keeps the buttons at the two ends
 var release := ""
 var replay_bar := Ui.row(12)
@@ -261,6 +270,7 @@ func _receive(message: Dictionary) -> void:
 func _show_live(frame: Dictionary, fresh := true) -> void:
 	world.apply(frame.tiles)
 	scene.globe = frame.globe
+	_remember(frame)
 	for event in frame.get("events", []):
 		chronicle.insert(0, _dated(event))
 		if fresh:
@@ -282,7 +292,16 @@ func _marvel(event: Dictionary) -> void:
 			_cheer("ทั้งโลกทำสำเร็จ: %s" % Text.FEATS.values()[int(p.feat)][0], "เทพทุกองค์ได้ศรัทธา %s" % Text.number(p.faith))
 		"WONDER_DONE":
 			_cheer("%sสร้างเสร็จแล้ว" % Text.BUILDINGS[Text.BUILDING_BY_NUMBER[int(p.building)]], "ที่ %s มีแห่งเดียวในโลก" % Text.town(p.region, scene))
-	if event.event_type == "MIRACLE" and event.region == scene.region:
+	if event.region != scene.region:
+		return
+	match event.event_type:
+		"FIGURE_ROSE":
+			_cheer("%s: %s" % [Text.calling(p.calling), event.name], Text.CALLINGS[Text.CALLING_BY_NUMBER[int(p.calling)]][1], true)
+		"RUINS_FOUND":
+			_cheer("พบซาก %s" % event.name, "ได้เครื่องมือ %d ชิ้น และความรู้ %d อ่านเรื่องของเมืองนี้ได้ใน \"ประวัติ\"" % [p.tools, p.knowledge], true)
+		"WOLVES":
+			herds.raid()
+	if event.event_type == "MIRACLE":
 		var who: Dictionary = scene.globe.gods[int(event.payload.god) - 1].avatar
 		var power: String = Text.POWER_BY_NUMBER[int(event.payload.power)]
 		effects.appear(int(event.payload.tile), power, who)
@@ -304,7 +323,7 @@ func _report(since: Dictionary, events: Array) -> void:
 	var then: Dictionary = since.then
 	var now: Dictionary = since.now
 	var lines: PackedStringArray = []
-	for part in [["ประชากร", "people"], ["เมือง", "towns"], ["ศรัทธา", "faith"]]:
+	for part in [["ประชากร", "people"], ["เมือง", "towns"], ["ศรัทธา", "faith"], ["สัตว์ป่าในแดนของคุณ", "herds"]]:
 		var change := int(now[part[1]] - then[part[1]])
 		lines.append("%s  %s%s" % [part[0], Text.number(now[part[1]]), "  (%s%s)" % ["+" if change > 0 else "-", Text.number(absi(change))] if change != 0 else "  (เท่าเดิม)"])
 	var news: PackedStringArray = []
@@ -317,8 +336,11 @@ func _report(since: Dictionary, events: Array) -> void:
 	dialog.open("ระหว่างที่คุณไม่อยู่ โลกผ่านไป %s" % Text.span(since.days), "\n".join(lines), [["ดูโลกของฉัน", func(): pass]])
 
 
-func _cheer(heading: String, more: String) -> void:
-	cheers.append([heading, more])
+## What is only nice to know waits for nobody: it is left out when there is more to
+## cheer already.
+func _cheer(heading: String, more: String, small := false) -> void:
+	if not small or cheers.is_empty():
+		cheers.append([heading, more])
 
 
 ## Shows one cheer after the other.
@@ -401,6 +423,9 @@ func _advise(frame: Dictionary, asked: int) -> void:
 			coach.suggest("learn", "ศรัทธาของคุณพอเรียนรู้ \"%s\" แล้ว เลือกพลังนี้ในหน้า \"เทพ\"" % Text.POWERS[scene.gifts[i].key][0], func(): return god_panel.buttons[i] if god_panel.visible else god_button, func(): return god_panel.visible and god_panel.chosen == i)
 	if mine and frame.society.unrest >= 300:
 		coach.suggest("unrest", "ผู้คนเริ่มไม่พอใจ เปิด \"บ้านเมือง\" เพื่อดูว่ากลุ่มไหนโกรธ และหนุนกลุ่มนั้นหรือขอให้ลดภาษีได้", func(): return society_button, func(): return society_panel.visible)
+	if mine and not frame.society.figures.is_empty():
+		var one: Dictionary = frame.society.figures[0]
+		coach.suggest("figure", "%s กลายเป็น%sของเมือง คนแบบนี้เกิดขึ้นเองจากสิ่งที่เมืองเจอ เปิด \"ประวัติ\" แล้วเลือก \"บุคคลสำคัญ\" เพื่อดูว่าช่วยเมืองอย่างไร" % [one.name, Text.CALLINGS[one.calling][0]], func(): return history_panel.tabs[HistoryPanel.PEOPLE] if history_panel.visible else history_button, func(): return history_panel.visible and history_panel.shown == HistoryPanel.PEOPLE)
 	if asked > 0:
 		coach.suggest("offer", "มีเทพองค์อื่นยื่นข้อเสนอมา เปิด \"การทูต\" เพื่อตอบ", func(): return diplomacy_button, func(): return diplomacy_panel.visible)
 	if mine and not frame.aims.has("work"):
@@ -498,9 +523,11 @@ func show_frame(index: int) -> void:
 	# Frames store only changes, so going back means starting over.
 	if index < current:
 		current = -1
+		history_panel.forget()
+	scene.globe = frames[index].globe
 	for i in range(current + 1, index + 1):
 		world.apply(frames[i].tiles)
-	scene.globe = frames[index].globe
+		_remember(frames[i])
 	if index == current + 1:
 		for event in frames[index].get("events", []):
 			_marvel(event)
@@ -558,10 +585,28 @@ func _process(delta: float) -> void:
 		_set_playing(false)
 
 
+## Takes in what is new in the history of the world, and shows where the ruins lie.
+func _remember(frame: Dictionary) -> void:
+	history_panel.read(frame)
+	if not frame.has("ruins"):
+		return
+	world_panel.show_ruins(frame.ruins)
+	var relics := {}
+	effects.ruins = {}
+	for r: Dictionary in frame.ruins:
+		if r.region == scene.region:
+			var tile := int(r.y) * int(scene.width) + int(r.x)
+			effects.ruins[tile] = "ซาก %s" % r.name if r.known else "ซากโบราณ"
+			if r.great:
+				relics[tile] = true
+	world.show_relics(relics)
+
+
 ## Sets up the screen for a world before its first frame.
 func _enter(new_scene: Dictionary) -> void:
 	scene = new_scene
 	world.setup(scene)
+	herds.setup()
 	effects.setup(scene)
 	god_panel.setup(scene, live)
 	faith_panel.setup(scene, live)
@@ -569,6 +614,7 @@ func _enter(new_scene: Dictionary) -> void:
 	world_panel.setup(scene, live)
 	diplomacy_panel.setup(scene, live)
 	aims_panel.setup(scene, live)
+	history_panel.setup(scene)
 	cheers.clear()
 	_stop_aiming()
 	notice_box.hide()
@@ -592,6 +638,7 @@ func _show(frame: Dictionary) -> void:
 	last_frame = frame
 	world.show_month(month, frame.drought)
 	effects.show_frame(frame)
+	herds.show_frame(frame)
 	var place := "%s · %s%s" % [scene.name, Text.TIERS[frame.tier], Text.RACES[scene.race]] if frame.settled else "ดินแดนที่ไม่มีคนอยู่"
 	title.text = "%s\nปีที่ %d %s%s" % [
 		place, day / int(scene.days_per_year) + 1,
@@ -608,6 +655,7 @@ func _show(frame: Dictionary) -> void:
 		"ครอบครัว  %d · บ้าน  %d หลัง" % [frame.families, frame.houses],
 		"อาหารพออีก  %d วัน" % frame.food_days,
 		"ป่ารอบหมู่บ้าน  %d%%%s" % [frame.forest, " (อนุรักษ์)" if frame.conserve else ""],
+		"สัตว์ป่า  %s %s · %s %d" % [Text.animals(scene.region, scene)[0], Text.number(frame.wild.herd), Text.animals(scene.region, scene)[1], frame.wild.pack],
 		"อุณหภูมิ  %d°C" % frame.temperature,
 		"ยุคสมัย  %s" % Text.ERAS[frame.society.era],
 		"ปกครองแบบ  %s%s" % [Text.BLOCS[frame.society.rule][1], " (คนไม่พอใจ)" if frame.society.unrest >= 200 else ""],
@@ -639,6 +687,7 @@ func _show(frame: Dictionary) -> void:
 		if offer.to == scene.you:
 			asked += 1
 	diplomacy_button.text = "การทูต" if asked == 0 else "การทูต (%d)" % asked
+	_fit_buttons()
 	if live:
 		_advise(frame, asked)
 
@@ -668,6 +717,8 @@ func _show_panels() -> void:
 		_show_economy(last_frame)
 	if aims_panel.visible:
 		aims_panel.show_frame(last_frame)
+	if history_panel.visible:
+		history_panel.show_frame(last_frame)
 
 
 ## The player's largest town, or -1.
@@ -686,6 +737,14 @@ func _show_economy(frame: Dictionary) -> void:
 		(goods.get_child(i * 3 + 5) as Label).text = "%.2f" % (frame.prices[i] / 1000.0)
 	for i in Text.JOB_BY_NUMBER.size():
 		(jobs.get_child(i * 2 + 1) as Label).text = str(int(frame.jobs[i]))
+	var wild: Dictionary = frame.wild
+	var animals := Text.animals(scene.region, scene)
+	nature[0].show_value(wild.grass, 1000, "%d%%" % (wild.grass / 10))
+	nature[1].caption.text = "ฝูง%s" % animals[0]
+	nature[1].show_value(wild.herd, wild.range, "%s ตัว (เลี้ยงไหว %s)" % [Text.number(wild.herd), Text.number(wild.range)])
+	nature[2].caption.text = animals[1]
+	nature[2].show_value(wild.pack, wild.range * 0.03, "%d ตัว" % wild.pack)
+	nature[3].show_value(wild.hunted, wild.herd, "%d ตัวในรอบปี" % wild.hunted)
 	if frame.has("leading"):
 		var f: Dictionary = frame.leading
 		family.text = "ครอบครัวที่มั่งคั่งที่สุด: %s\n%d คน · %d เหรียญ · หัวหน้าเป็น%s" % [
@@ -840,7 +899,7 @@ func _build_ui() -> void:
 	right_side.size_flags_horizontal = Control.SIZE_SHRINK_END
 	right_side.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	economy = _economy_panel()
-	panels = [god_panel, faith_panel, society_panel, economy, diplomacy_panel, aims_panel]
+	panels = [god_panel, faith_panel, society_panel, economy, diplomacy_panel, aims_panel, history_panel]
 	for panel: PanelContainer in panels:
 		panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		panel.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -868,6 +927,7 @@ func _build_ui() -> void:
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	slider.focus_mode = Control.FOCUS_NONE
+	slider.custom_minimum_size.x = 70
 	slider.value_changed.connect(func(v: float): show_frame(int(v)))
 	for part in [play_button, speed_button, slider]:
 		replay_bar.add_child(part)
@@ -897,6 +957,8 @@ func _build_ui() -> void:
 	for button: Button in [god_button, faith_button, society_button]:
 		bar.add_child(button)
 	bar.add_child(Ui.button("เศรษฐกิจ", _open.bind(economy)))
+	history_button = Ui.button("ประวัติ", _open.bind(history_panel))
+	bar.add_child(history_button)
 	bar.add_child(Ui.button("เมนู", _menu))
 	var bottom := Ui.column(6)
 	bottom.size_flags_vertical = Control.SIZE_SHRINK_END
@@ -935,10 +997,6 @@ func _layout() -> void:
 	gate_fit.fit()
 	if panels.is_empty():
 		return
-	bar.add_theme_constant_override("separation", 6 if compact else 10)
-	for part in bar.get_children() + pace_bar.get_children():
-		if part is Button:
-			part.custom_minimum_size.x = 60 if compact else 80
 	var roomy := space.x >= ROOMY and not compact
 	for part: Control in [tracker, coach]:
 		var place_: Control = top if roomy else left
@@ -964,6 +1022,7 @@ func _layout() -> void:
 			bar.move_child(pace_bar, 1)
 	pace_bar.visible = live
 	middle.visible = live
+	_fit_buttons()
 	_show_details()
 	if last_frame.is_empty() or was != compact:
 		var open := panels.filter(func(p: Control): return p.visible)
@@ -973,6 +1032,25 @@ func _layout() -> void:
 			_open(god_panel)
 	if not last_frame.is_empty():
 		_show(last_frame)
+
+
+## Takes the largest buttons that fit side by side at the bottom.
+func _fit_buttons() -> void:
+	var width := get_window().get_visible_rect().size.x
+	var state := [width, compact, live, home_button.visible, again_button.visible, diplomacy_button.text, pace_toggle.text]
+	if state == fitted:
+		return
+	fitted = state
+	var room := width - hud.get_theme_constant("margin_left") - hud.get_theme_constant("margin_right") - 28
+	for look: Array in BUTTONS:
+		for row: Control in [bar, pace_bar, replay_bar]:
+			row.add_theme_constant_override("separation", look[1])
+			for part in row.get_children():
+				if part is Button:
+					part.custom_minimum_size.x = look[0]
+					part.add_theme_font_size_override("font_size", look[2])
+		if bar.get_combined_minimum_size().x <= room:
+			return
 
 
 ## The parts of the screen that a notch or rounded corners take: left, top, right,
@@ -1074,8 +1152,8 @@ func _build_middle() -> void:
 	hud.add_child(top)
 
 
-## Stock and price of every good, how many work in each job, and the family doing
-## best.
+## Stock and price of every good, how many work in each job, the family doing best,
+## and how the land around them is faring.
 func _economy_panel() -> PanelContainer:
 	var box := Ui.column(4)
 	goods = Ui.grid(3, ["สินค้า", "ในคลัง", "ราคา (เหรียญ)"])
@@ -1085,6 +1163,10 @@ func _economy_panel() -> PanelContainer:
 	for job in Text.JOB_BY_NUMBER:
 		Ui.cells(jobs, [Text.JOBS[job], ""])
 	family = Ui.label("", 14)
-	for part in [goods, HSeparator.new(), jobs, HSeparator.new(), family]:
+	for part in [goods, HSeparator.new(), jobs, HSeparator.new(), family, HSeparator.new()]:
 		box.add_child(part)
+	for part in [["ทุ่งหญ้า", Color("8fcf6a")], ["", Color("d9a566")], ["", Color("d9695f")], ["ล่าได้", Color("9aa4b2")]]:
+		nature.append(Ui.Meter.new(part[0], part[1], 100))
+		nature[-1].value.custom_minimum_size.x = 170
+		box.add_child(nature[-1])
 	return Ui.panel(box)

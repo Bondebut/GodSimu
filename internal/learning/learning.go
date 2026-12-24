@@ -6,6 +6,7 @@ package learning
 import (
 	"context"
 
+	"github.com/Bondebut/GodSimu/internal/figures"
 	"github.com/Bondebut/GodSimu/internal/world"
 )
 
@@ -23,8 +24,18 @@ const (
 	// Collected is how much faster people learn beside the great library, per
 	// thousand.
 	Collected = 600
+	// Invented is the chance that an art people worked out by themselves makes a name
+	// for one of those whose work it grew out of, per ten thousand.
+	Invented = 4000
 	// KingdomArts is how many arts it takes to be called a kingdom.
 	KingdomArts = 3
+)
+
+// How people came by an art.
+const (
+	WorkedOut  int64 = iota // by themselves
+	HeardOf                 // others knew it first
+	Deciphered              // from what a fallen town left behind
 )
 
 // Lesson is what an art grows out of.
@@ -102,8 +113,12 @@ func practise(s *world.Settlement) {
 	pace += Collected * s.Strength(world.GreatLibrary) / world.One
 	for k, n := range heads {
 		rate := pace
-		if p := world.Practice(k); s.Spring && (p == world.Praying || p == world.Study) {
+		p := world.Practice(k)
+		if s.Spring && (p == world.Praying || p == world.Study) {
 			rate += Welling
+		}
+		if s.Famous(world.Inventor) && (p == world.Making || p == world.Raising) {
+			rate += world.InventorEye
 		}
 		s.Lore.Done[k] += n * rate / world.MonthsPerYear
 	}
@@ -145,20 +160,24 @@ func discover(w *world.State) {
 		if w.Settlement.Knows(a) || Progress(w, a) < world.One {
 			continue
 		}
-		Teach(w, a)
+		how := WorkedOut
+		if w.Settlement.Lore.Heard[a] {
+			how = HeardOf
+		}
+		Teach(w, a, how)
+		if how == WorkedOut {
+			figures.Rise(w, world.Inventor, Invented, func(n *world.Person) bool {
+				return n.Job != world.NoJob && Lessons[a].Needs[practised[n.Job]] > 0
+			})
+		}
 		return
 	}
 }
 
-// Teach makes an art known and tells of it.
-func Teach(w *world.State, a world.Art) {
-	l := &w.Settlement.Lore
-	heard := int64(0)
-	if l.Heard[a] {
-		heard = 1
-	}
-	l.Known[a] = true
-	w.Emit("DISCOVERY", map[string]int64{"art": int64(a), "heard": heard})
+// Teach makes an art known and tells how people came by it.
+func Teach(w *world.State, a world.Art, how int64) {
+	w.Settlement.Lore.Known[a] = true
+	w.Emit("DISCOVERY", map[string]int64{"art": int64(a), "heard": how})
 }
 
 // advance sees whether a new era has begun. An era once reached is not lost.

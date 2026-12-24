@@ -23,6 +23,9 @@ const (
 	// SoilRest is the share of lost fertility a resting tile regains per year,
 	// per thousand.
 	SoilRest = 80
+	// Browsed is how much less of the young wood comes up where twice as many
+	// animals graze as the land can feed, per thousand.
+	Browsed = 600
 	// Overgrown is the wood at which an old field has to be cleared again.
 	Overgrown = 40 * world.One
 
@@ -60,6 +63,7 @@ func growForest(w *world.State) {
 	}
 
 	care = care * (world.One + Rooted*w.Settlement.Strength(world.WorldTree)/world.One) / world.One
+	young := world.One - Browsed*world.Ramp(w.Wild.Crowd(), world.One, 2*world.One)/world.One
 
 	cover := make([]int64, len(w.Tiles))
 	for i := range w.Tiles {
@@ -80,7 +84,7 @@ func growForest(w *world.State) {
 			}
 			room := (limit - t.Trees) * world.One / limit
 			grown := t.Trees * TreeGrowth / 1000 * room / world.One
-			seeded := SeedPerYear * around / world.One * room / world.One
+			seeded := SeedPerYear * around / world.One * room / world.One * young / world.One
 			if care != world.One && t.Biome.Wild() && world.Distance(w.Settlement.X, w.Settlement.Y, x, y) <= world.Reach {
 				grown, seeded = grown*care/world.One, seeded*care/world.One
 			}

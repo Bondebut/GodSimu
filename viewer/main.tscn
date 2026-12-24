@@ -4,12 +4,16 @@
 [ext_resource type="Script" path="res://world_view.gd" id="2"]
 [ext_resource type="Script" path="res://effects.gd" id="3"]
 [ext_resource type="Script" path="res://link.gd" id="4"]
+[ext_resource type="Script" path="res://herds.gd" id="5"]
 
 [node name="Main" type="Node"]
 script = ExtResource("1")
 
 [node name="World" type="Node2D" parent="."]
 script = ExtResource("2")
+
+[node name="Herds" type="Node2D" parent="."]
+script = ExtResource("5")
 
 [node name="Effects" type="Node2D" parent="."]
 script = ExtResource("3")

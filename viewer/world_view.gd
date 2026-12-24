@@ -72,6 +72,9 @@ const BUILDINGS: Array[Texture2D] = [
 	preload("res://art/great_library.svg"), preload("res://art/sky_garden.svg"), preload("res://art/cathedral.svg"),
 ]
 const WONDERS := 19 # the first of them
+const RUINS: Array[Texture2D] = [preload("res://art/ruin_wall.svg"), preload("res://art/ruin_columns.svg"), preload("res://art/ruin_stones.svg")]
+const RELIC := preload("res://art/ruin_monument.svg") # what a great town leaves behind
+const RUIN_LOOK := 3 # tens
 ## The ground that shows around buildings where it is not grass.
 const BARE := {DESERT: "desert", TUNDRA: "tundra"}
 const BUILDING_LOOK := 10000
@@ -88,6 +91,7 @@ var drought := false
 var centre := 0
 var zone := "temperate"
 var style := {} # of STYLES, for the people who live here
+var relics := {} # tiles in the middle of the ruins of a great town
 
 var across := 0 # chunks
 var grounds: Array[Node2D] = []
@@ -104,7 +108,8 @@ func _ready() -> void:
 
 ## Puts every picture into one texture, so that a chunk is one thing to draw.
 func _pack() -> void:
-	var pictures: Array[Texture2D] = [SNOW, CROP, PINE, OAK, HOUSE, PEAK]
+	var pictures: Array[Texture2D] = [SNOW, CROP, PINE, OAK, HOUSE, PEAK, RELIC]
+	pictures.append_array(RUINS)
 	pictures.append_array(TILES.values())
 	pictures.append_array(BUILDINGS.slice(1))
 	for own: Dictionary in STYLES.values():
@@ -136,6 +141,7 @@ func setup(replay: Dictionary) -> void:
 	centre = int(replay.centre_y) * width + int(replay.centre_x)
 	looks.resize(width * height)
 	looks.fill(0)
+	relics = {}
 	across = ceili(width / float(CHUNK))
 	var count := across * ceili(height / float(CHUNK))
 	if grounds.size() != count:
@@ -172,6 +178,15 @@ func apply(changes: Array) -> void:
 		looks[tile] = int(changes[i + 1])
 		stale[tile / width / CHUNK * across + tile % width / CHUNK] = 1
 		waiting = true
+
+
+## Marks the middle of every ruin on this land that was a great town once.
+func show_relics(tiles: Dictionary) -> void:
+	for tile: int in tiles.keys() + relics.keys():
+		if tiles.has(tile) != relics.has(tile):
+			stale[tile / width / CHUNK * across + tile % width / CHUNK] = 1
+			waiting = true
+	relics = tiles
 
 
 func show_month(new_month: int, in_drought: bool) -> void:
@@ -230,6 +245,10 @@ func tile_at(at: Vector2) -> int:
 	var x := floori((spot.x + spot.y) / 2 + 0.5)
 	var y := floori((spot.y - spot.x) / 2 + 0.5)
 	return y * width + x if x >= 0 and y >= 0 and x < width and y < height else -1
+
+
+func is_ruin(tile: int) -> bool:
+	return looks[tile] / 10 == RUIN_LOOK
 
 
 func village_position() -> Vector2:
@@ -315,10 +334,16 @@ func _draw_thing(on: Node2D, i: int) -> void:
 		_put(on, PEAK, at - Vector2(33, 42))
 		return
 	var trees := look % 10
+	var hashed := hash(i)
+	if is_ruin(i):
+		if relics.has(i):
+			_put(on, RELIC, at - Vector2(31, 42))
+			return
+		_put(on, RUINS[hashed % RUINS.size()], at - Vector2(31, 42))
+		trees = mini(trees, 2)
 	if trees == 0:
 		return
 	var count := (trees + 1) / 2
-	var hashed := hash(i)
 	for n in count:
 		var h := hashed >> (n * 5)
 		var offset := Vector2((h & 31) - 16, ((h >> 3) & 7) - 5 + n * 2)
