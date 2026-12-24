@@ -3,6 +3,8 @@
 package territory
 
 import (
+	"slices"
+
 	"github.com/Bondebut/GodSimu/internal/divine"
 	"github.com/Bondebut/GodSimu/internal/economy"
 	"github.com/Bondebut/GodSimu/internal/figures"
@@ -30,6 +32,13 @@ const (
 	Rise  = 250
 	// SlipMonths is how long that has to go on.
 	SlipMonths = 24
+	// Force is the control soldiers win for their god in a town they hold, with one of
+	// them for every PerSoldier people, and Cowed what its ruler loses. Under their
+	// eyes the land slips HeldPace times as fast.
+	Force      = 500
+	PerSoldier = 20
+	Cowed      = 400
+	HeldPace   = 2
 
 	// ColonyFrom is the size of town that sends out settlers, ColonySize how many
 	// go, ColonyChance the chance per thousand each year, and ColonyRest the
@@ -77,8 +86,14 @@ func Run(g *world.Globe) {
 // control works out how far each god would be obeyed, and by whom the region is
 // really held.
 func control(g *world.Globe, w *world.State) {
-	grace := &w.Grace
+	grace, siege := &w.Grace, &w.Settlement.Siege
 	grace.Holder = 0
+	held := w.Settlement.Held()
+	if held && !slices.ContainsFunc(grace.Flocks, func(f world.Flock) bool { return f.God == siege.By }) {
+		// Nobody there follows them, but they are obeyed all the same.
+		grace.Flocks = append(grace.Flocks, world.Flock{God: siege.By})
+		slices.SortFunc(grace.Flocks, func(a, b world.Flock) int { return a.God - b.God })
+	}
 	var most int64
 	for i := range grace.Flocks {
 		f := &grace.Flocks[i]
@@ -94,7 +109,13 @@ func control(g *world.Globe, w *world.State) {
 			if w.Settlement.Famous(world.Rebel) {
 				hold -= world.RebelHold
 			}
+			if held {
+				hold -= Cowed
+			}
 			f.Control = max(grace.Authority+Custom+hold-steps*PerStep-max(towns-Light, 0)*PerTown, 0)
+		}
+		if held && f.God == siege.By {
+			f.Control += Force * min(siege.Men*PerSoldier*world.One/max(w.Settlement.People.Total(), 1), world.One) / world.One
 		}
 		if f.Control > most || f.Control == most && f.God == w.Ruler {
 			grace.Holder, most = f.God, f.Control
@@ -114,11 +135,15 @@ func slip(g *world.Globe, w *world.State) {
 	mine, theirs := grace.Flock(w.Ruler).Control, grace.Flock(grace.Holder).Control
 	rival := grace.Holder != w.Ruler && theirs >= mine+Lead && (w.Ruler != 0 || theirs >= Rise)
 	loose := w.Ruler != 0 && mine < Loose
-	if !rival && !loose || w.Ruler != 0 && (w.Index == w.God.Seat || divine.Sheltered(g, w.God)) {
+	held := w.Settlement.Held()
+	if !rival && !loose || w.Ruler != 0 && (w.Index == w.God.Seat || divine.Sheltered(g, w.God)) || held && divine.Asleep(g, w.Ruler, w.Settlement.Siege.By) {
 		grace.Slipping = max(grace.Slipping-1, 0)
 		return
 	}
-	if grace.Slipping++; grace.Slipping < SlipMonths {
+	if grace.Slipping++; held {
+		grace.Slipping += HeldPace - 1
+	}
+	if grace.Slipping < SlipMonths {
 		return
 	}
 	from, to := w.Ruler, 0
@@ -132,7 +157,11 @@ func slip(g *world.Globe, w *world.State) {
 		return
 	}
 	g.Warm(from, to, -200)
-	w.Emit("LAND_CHANGED_HANDS", map[string]int64{"from": int64(from), "to": int64(to)})
+	told := map[string]int64{"from": int64(from), "to": int64(to)}
+	if held {
+		told["force"] = 1
+	}
+	w.Emit("LAND_CHANGED_HANDS", told)
 }
 
 // forsake lets the last people of a young town that has met with more than it can

@@ -41,10 +41,12 @@ var Gifts = [world.PowerCount]Gift{
 	world.Rain: {Rank: Major, Cost: 120, Tires: 220, Faith: 300, Element: "water",
 		Answers: []world.Plea{world.PleaRain, world.PleaFood}},
 	world.Shield: {Rank: Major, Cost: 120, Tires: 220, Faith: 2000, Knowledge: 60, Element: "earth",
-		Answers: []world.Plea{world.PleaFood, world.PleaWarmth, world.PleaHealth}},
+		Answers: []world.Plea{world.PleaFood, world.PleaWarmth, world.PleaHealth, world.PleaSafety}},
 	world.Restore: {Rank: Divine, Cost: 260, Tires: 450, Faith: 8000, Knowledge: 250, Element: "nature",
 		Answers: []world.Plea{world.PleaHealth}},
-	world.Wrath: {Rank: Divine, Cost: 260, Tires: 450, Aimed: true, Radius: world.One, Faith: 5000, Knowledge: 150, Element: "fire"},
+	// Wrath is an answer only where it falls on those who besiege the town.
+	world.Wrath: {Rank: Divine, Cost: 260, Tires: 450, Aimed: true, Radius: world.One, Faith: 5000, Knowledge: 150, Element: "fire",
+		Answers: []world.Plea{world.PleaSafety}},
 }
 
 const (
@@ -64,6 +66,12 @@ const (
 	// StruckDown is the chance of death for someone whose home is struck, per
 	// thousand.
 	StruckDown = 150
+	// CampStruck is the chance of death for a soldier in a camp that is struck, and
+	// Terror the heart it costs the others, per thousand. CampRadius is how close to
+	// their tents, in milli-tiles, a blow has to fall for that.
+	CampStruck = 200
+	Terror     = 250
+	CampRadius = 2 * world.One
 
 	// MaxSites is how many places can be holy at once.
 	MaxSites = 3
@@ -298,10 +306,17 @@ func may(globe *world.Globe, g *world.God, w *world.State, p world.Power) error 
 		return NotAtWar
 	case w.Day() < w.Grace.StruckUntil:
 		return JustSmote
-	case w.God.Away > 0 && w.Day()-w.God.Away+1 >= AwayDays && globe.Tie(g.ID, w.Ruler).Aggressor != w.Ruler:
-		return Sleeping // whoever began the war cannot hide from it
+	case Asleep(globe, w.Ruler, g.ID):
+		return Sleeping
 	}
 	return nil
+}
+
+// Asleep reports whether a god has been away for so long that their towns are
+// spared the worst of a war with another. Whoever began it cannot hide from it.
+func Asleep(globe *world.Globe, god, foe int) bool {
+	g := globe.God(god)
+	return g != nil && g.Away > 0 && globe.Day()-g.Away+1 >= AwayDays && globe.Tie(foe, god).Aggressor != god
 }
 
 // friends reports whether a god is welcome to work miracles on another's land.
@@ -338,13 +353,18 @@ func Cast(globe *world.Globe, g *world.God, w *world.State, p world.Power, tile 
 		return err
 	}
 
+	camp := p == world.Wrath && encamped(w, tile)
+	if camp {
+		effect["fallen"], effect["by"] = scorch(globe, w, r), int64(s.Siege.By)
+	}
+
 	g.Power -= price
 	g.Miracles++
 	w.Grace.Wonder = min(w.Grace.Wonder+gift.Tires/2, world.One)
 	g.Knowledge += learn(g, int64(gift.Rank+1)*5*world.One)
 	effect["power"], effect["tile"], effect["god"] = int64(p), int64(tile), int64(g.ID)
 	w.Emit("MIRACLE", effect)
-	answered := answer(g, w, r, p)
+	answered := (p != world.Wrath || camp) && answer(g, w, r, p)
 	if !answered && p != world.Wrath {
 		religion.Stir(s, g.ID, 10*int64(gift.Rank+1))
 	}
@@ -479,6 +499,29 @@ func restore(w *world.State) (map[string]int64, error) {
 	return map[string]int64{"buildings": mended, "houses": houses}, nil
 }
 
+// encamped reports whether a blow at a tile falls on the soldiers who lie before a
+// town.
+func encamped(w *world.State, tile int) bool {
+	at := w.Settlement.Siege.Tile
+	return w.Settlement.Besieged() && world.Distance(tile%w.Width, tile/w.Width, at%w.Width, at/w.Width) <= CampRadius
+}
+
+// scorch lets a blow fall on the camp before a town, and returns how many died in it.
+func scorch(globe *world.Globe, w *world.State, r *world.Rand) int64 {
+	var fallen int64
+	for i := range globe.Armies {
+		a := &globe.Armies[i]
+		if !a.Camped || a.To != w.Index || a.God != w.Settlement.Siege.By {
+			continue
+		}
+		dead := population.Slay(globe.Regions[a.Home], r, a.Has, (a.Men*CampStruck+world.One-1)/world.One)
+		a.Men -= dead
+		a.Morale = max(a.Morale-Terror, 0)
+		fallen += dead
+	}
+	return fallen
+}
+
 // wrath lays a small area waste.
 func wrath(g *world.God, w *world.State, r *world.Rand, tile int) map[string]int64 {
 	s := &w.Settlement
@@ -506,7 +549,7 @@ func wrath(g *world.God, w *world.State, r *world.Rand, tile int) map[string]int
 	total := p.Total()
 	dead := map[int64]bool{}
 	for i := range p.Persons {
-		if r.Intn(total*world.One) < atHome*StruckDown {
+		if r.Intn(total*world.One) < atHome*StruckDown && p.Persons[i].Army == 0 {
 			dead[p.Persons[i].ID] = true
 		}
 	}
@@ -515,6 +558,11 @@ func wrath(g *world.God, w *world.State, r *world.Rand, tile int) map[string]int
 		population.Bury(w, dead)
 	}
 
+	if w.Ruler == g.ID && houses == 0 && buildings == 0 && encamped(w, tile) {
+		// Nobody thinks less of a god who keeps the soldiers from the door.
+		religion.Stir(s, g.ID, 60)
+		return map[string]int64{"houses": 0, "buildings": 0, "dead": int64(len(dead))}
+	}
 	blame := int64(300)
 	switch g.Avatar.Temper {
 	case "kind":

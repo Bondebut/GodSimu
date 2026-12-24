@@ -13,7 +13,7 @@ import (
 
 // ViewerVersion changes whenever the viewer has to change to read a Scene or a
 // Frame.
-const ViewerVersion = 8
+const ViewerVersion = 9
 
 // Scene is what stays the same for as long as one region is watched.
 type Scene struct {
@@ -130,6 +130,7 @@ type Frame struct {
 	Settled bool      `json:"settled"`
 	Globe   GlobeView `json:"globe"`
 	Aims    AimsView  `json:"aims"`
+	War     WarView   `json:"war"`
 	Wild    WildView  `json:"wild"`
 	Story
 }
@@ -372,7 +373,7 @@ func (l *Lens) Frame(g *world.Globe, god *world.God, region int, events []world.
 		Traded: s.Market.Traded / world.One, Prices: s.Market.Price, Leading: leading(s),
 		God: viewGod(god, w), Faith: viewFaith(s), Society: viewSociety(w), Path: s.Evolution.Path, Leanings: evolution.Scores(s),
 		Tiles: []int64{}, Settled: w.Settled(), Globe: ViewGlobe(g, god), Aims: viewAims(g, god, w),
-		Wild: viewWild(w), Story: l.story(g, w),
+		War: viewWar(g, god, w), Wild: viewWild(w), Story: l.story(g, w),
 	}
 	if s.Project.Kind != world.NoBuilding {
 		f.Building = s.Project.Kind.String()

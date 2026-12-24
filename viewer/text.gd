@@ -11,6 +11,7 @@ const GUIDE := """คุณเป็นเทพ ไม่ใช่เจ้า�
 6. เปิด "แผนที่โลก" กับ "การทูต" เพื่อดูทวีปอื่น เทพองค์อื่น ค้าขาย หรือเป็นพันธมิตร
 7. เปิด "เป้าหมาย" เพื่อดูว่าควรทำอะไรต่อ และดลใจเมืองให้สร้างสิ่งมหัศจรรย์
 8. เปิด "ประวัติ" เพื่ออ่านเรื่องราวของเมืองและของโลก บุคคลสำคัญ และซากเมืองที่ล่มไปแล้ว
+9. เมื่อมีคู่แข่งหรือศัตรูอยู่ใกล้ จะมีปุ่ม "กองทัพ" เปิดเพื่อดูว่าเมืองพร้อมรบแค่ไหน เรียกคนออกรบ ส่งไปช่วยมิตร หรือเรียกกลับบ้าน
 
 เลื่อนแผนที่ด้วยการลาก ซูมด้วยล้อเมาส์หรือสองนิ้ว อ่านหน้านี้อีกครั้งและส่งความเห็นได้ที่ปุ่ม "เมนู" ด้านล่าง"""
 
@@ -19,6 +20,7 @@ const HEADLINES := [
 	"DROUGHT_STARTED", "FOOD_SHORTAGE", "FLOOD", "BLIGHT", "TIER_CHANGED", "SCHISM", "STRIFE", "CIVILIZATION_EVOLVED",
 	"VEIN_FOUND", "RUINS_FOUND", "UPRISING", "LAND_CHANGED_HANDS", "COLONY", "GOD_ARRIVED", "OFFER", "TRADE_PACT", "ALLIANCE",
 	"ERA_BEGAN", "GOVERNMENT_CHANGED", "RIOT", "PLOT", "STORM", "QUAKE", "WILDFIRE", "PLAGUE", "PLAGUE_ENDED", "WELLSPRING", "COMET",
+	"SIEGE_BEGAN", "SIEGE_LIFTED", "BATTLE", "TOWN_TAKEN", "TOWN_FREED", "ARMY_LOST", "ARMY_HOME",
 	"PEACE", "PACT_ENDED", "ENEMIES", "WAR", "VASSAL", "REBELLION", "CONTRACT_BROKEN", "CALL_FOR_HELP", "MIRACLE",
 	"DEED", "FEAT", "VISION", "WONDER_DONE", "WONDER_BEATEN", "WONDER_FELL",
 	"TOWN_FELL", "WOLVES", "HERDS_GONE", "FIGURE_ROSE", "FIGURE_DIED", "FIGURE_CAME",
@@ -44,13 +46,14 @@ const POLICY_BY_NUMBER := ["balanced", "food", "industry", "trade", "learning"]
 const JOBS := {
 	"farmer": "ชาวนา", "forager": "หาของป่า", "woodcutter": "คนตัดไม้", "builder": "ช่างก่อสร้าง",
 	"miner": "คนงานเหมือง", "sawyer": "ช่างเลื่อย", "smith": "ช่างโลหะ", "merchant": "พ่อค้า",
-	"priest": "นักบวช", "artisan": "ช่างของหรู", "scholar": "นักปราชญ์", "none": "เด็กและผู้สูงอายุ",
+	"priest": "นักบวช", "artisan": "ช่างของหรู", "scholar": "นักปราชญ์", "soldier": "ทหาร",
+	"none": "เด็กและผู้สูงอายุ",
 }
 const JOB_BY_NUMBER := [
 	"none", "farmer", "forager", "woodcutter", "builder", "miner", "sawyer", "smith", "merchant", "priest",
-	"artisan", "scholar",
+	"artisan", "scholar", "soldier",
 ]
-const GOODS := ["อาหาร", "ไม้", "หิน", "ไม้แปรรูป", "แร่เหล็ก", "ถ่าน", "เหล็ก", "เครื่องมือ", "ไวน์", "เครื่องเทศ", "ขนสัตว์"]
+const GOODS := ["อาหาร", "ไม้", "หิน", "ไม้แปรรูป", "แร่เหล็ก", "ถ่าน", "เหล็ก", "เครื่องมือ", "ไวน์", "เครื่องเทศ", "ขนสัตว์", "อาวุธ"]
 const BUILDINGS := {
 	"sawmill": "โรงเลื่อย", "quarry": "บ่อหิน", "granary": "ยุ้งฉาง", "market": "ตลาด", "mine": "เหมืองเหล็ก",
 	"kiln": "เตาเผาถ่าน", "smelter": "โรงหลอม", "smithy": "โรงตีเหล็ก", "town_hall": "ศาลากลาง", "temple": "วิหาร",
@@ -58,11 +61,12 @@ const BUILDINGS := {
 	"works": "โรงจักร", "tower": "หอเวท", "monument": "มหาอนุสรณ์",
 	"world_tree": "พฤกษาโลก", "lighthouse": "ประภาคารใหญ่", "world_forge": "เตาหลอมโลก", "great_library": "หอสมุดใหญ่",
 	"sky_garden": "สวนลอยฟ้า", "cathedral": "มหาวิหาร",
+	"barracks": "ค่ายทหาร", "walls": "กำแพงเมือง",
 }
 const BUILDING_BY_NUMBER := [
 	"none", "sawmill", "quarry", "granary", "market", "mine", "kiln", "smelter", "smithy", "town_hall", "temple",
 	"school", "harbour", "vineyard", "spice_garden", "fur_lodge", "works", "tower", "monument",
-	"world_tree", "lighthouse", "world_forge", "great_library", "sky_garden", "cathedral",
+	"world_tree", "lighthouse", "world_forge", "great_library", "sky_garden", "cathedral", "barracks", "walls",
 ]
 ## What each wonder does for the town where it stands.
 const WONDER_GIFTS := {
@@ -106,14 +110,14 @@ const POWERS := {
 	"growth": ["ป่างอกงาม", "ป่ารอบจุดที่เลือกโตขึ้นทันทีหนึ่งในสี่ของป่าเต็ม"],
 	"hearth": ["ไฟอุ่น", "ทุกบ้านอบอุ่นและใช้ฟืนน้อยลง 45 วัน"],
 	"rain": ["เรียกฝน", "ฝนตก 40 วัน จากนั้นฟ้าจะแล้งกว่าปกติเล็กน้อยอีก 60 วัน"],
-	"shield": ["เกราะคุ้มเมือง", "คนตายจากความอด ความหนาว และโรคลดลงครึ่งหนึ่ง ภัยธรรมชาติเบาลง และอาคารไม่ทรุดโทรม 90 วัน"],
+	"shield": ["เกราะคุ้มเมือง", "คนตายจากความอด ความหนาว และโรคลดลงครึ่งหนึ่ง ภัยธรรมชาติเบาลง เมืองที่ถูกล้อมแตกช้าลง และอาคารไม่ทรุดโทรม 90 วัน"],
 	"restore": ["ฟื้นฟูเมือง", "ซ่อมทุกอาคาร รักษาโรคระบาด สร้างหลังที่ค้างอยู่ให้เสร็จ และสร้างบ้านให้คนไร้บ้าน ไม่เกิน 10 หลัง"],
-	"wrath": ["พิโรธ", "ทำลายบ้าน อาคาร และป่ารอบจุดที่เลือก มีคนตาย ชื่อเสียงของคุณจะเสียไปนาน"],
+	"wrath": ["พิโรธ", "ทำลายบ้าน อาคาร ป่า และค่ายของข้าศึกรอบจุดที่เลือก มีคนตาย ถ้าโดนบ้านเมือง ชื่อเสียงของคุณจะเสียไปนาน"],
 }
 const POWER_BY_NUMBER := ["fertility", "growth", "hearth", "rain", "shield", "restore", "wrath"]
 const RANKS := {"minor": "พลังเล็ก", "major": "พลังใหญ่", "divine": "พลังสูงสุด"}
-const PLEAS := {"rain": "ขอฝน", "food": "ขอให้พ้นความอด", "warmth": "ขอความอบอุ่น", "woods": "ขอให้ป่าฟื้น", "health": "ขอให้หายป่วย"}
-const PLEA_BY_NUMBER := ["rain", "food", "warmth", "woods", "health"]
+const PLEAS := {"rain": "ขอฝน", "food": "ขอให้พ้นความอด", "warmth": "ขอความอบอุ่น", "woods": "ขอให้ป่าฟื้น", "health": "ขอให้หายป่วย", "safety": "ขอให้พ้นศัตรูที่ล้อมเมือง"}
+const PLEA_BY_NUMBER := ["rain", "food", "warmth", "woods", "health", "safety"]
 const TENETS := ["ความเชื่อบรรพชน", "นิกายพิทักษ์ป่า", "นิกายผืนดิน", "นิกายเพลิงช่าง", "นิกายเมตตา", "นิกายยำเกรง"]
 const TENET_COLORS: Array[Color] = [
 	Color("8b93a1"), Color("6fbf73"), Color("d9b44a"), Color("e0794a"), Color("62a8e0"), Color("a76bd0"),
@@ -142,7 +146,7 @@ const ANIMALS := {"temperate": ["กวาง", "หมาป่า"], "south": 
 ## People of note: what they are called, and what it means for their town.
 const CALLINGS := {
 	"inventor": ["นักประดิษฐ์", "งานช่างได้มากขึ้น 12% และเมืองค้นพบวิชาจากงานช่างเร็วขึ้นครึ่งหนึ่ง"],
-	"hero": ["ผู้กล้า", "สัตว์ร้ายที่บุกเมืองทำร้ายใครไม่ได้ และผู้คนเชื่อฟังผู้ปกครองมากขึ้น"],
+	"hero": ["ผู้กล้า", "สัตว์ร้ายที่บุกเมืองทำร้ายใครไม่ได้ ผู้คนเชื่อฟังผู้ปกครองมากขึ้น และทหารที่เขานำรบได้ดีขึ้นหนึ่งในสี่"],
 	"explorer": ["นักสำรวจ", "หาของป่าได้มากขึ้น 10% และมีโอกาสพบซากเมืองเก่าเป็นสองเท่า"],
 	"magnate": ["พ่อค้าผู้มั่งคั่ง", "พ่อค้าทั้งเมืองทำงานได้มากขึ้นหนึ่งในสี่"],
 	"saint": ["นักบุญ", "ผู้คนศรัทธาเทพที่เขานับถือลึกซึ้งขึ้น"],
@@ -160,8 +164,8 @@ const END_BY_NUMBER := ["forgotten", "dwindled", "famine", "sickness", "beasts",
 const ARTS := [
 	["ปลูกพืชหมุนเวียน", "ดินฟื้นเร็วขึ้น"], ["ชลประทาน", "ผลผลิตทนแล้งขึ้น"], ["การแพทย์", "คนตายน้อยลง โรคระบาดเบาลง"],
 	["วนศาสตร์", "ป่าโตเร็วขึ้น"], ["งานหิน", "สร้างเร็วและทนแผ่นดินไหว"], ["ตัวหนังสือ", "สร้างโรงเรียนได้"],
-	["เงินตรา", "ตลาดคล่องขึ้น และตีเหรียญเองได้"], ["การเดินเรือ", "สร้างท่าเรือและค้าขายข้ามทะเลได้"], ["โลหวิทยา", "เครื่องมือทนขึ้น"],
-	["เครื่องจักร", "สร้างโรงจักรได้"], ["เทววิทยา", "ได้ศรัทธามากขึ้น"], ["ศาสตร์เวท", "สร้างหอเวทได้"], ["วิศวกรรม", "สร้างมหาอนุสรณ์ได้"],
+	["เงินตรา", "ตลาดคล่องขึ้น และตีเหรียญเองได้"], ["การเดินเรือ", "สร้างท่าเรือและค้าขายข้ามทะเลได้"], ["โลหวิทยา", "เครื่องมือทนขึ้น อาวุธดีขึ้น"],
+	["เครื่องจักร", "สร้างโรงจักรได้ อาวุธดีขึ้น"], ["เทววิทยา", "ได้ศรัทธามากขึ้น"], ["ศาสตร์เวท", "สร้างหอเวทได้"], ["วิศวกรรม", "สร้างมหาอนุสรณ์ได้ อาวุธดีขึ้น"],
 ]
 ## The groups in a town, in the order of world.Bloc: the name, what their rule is
 ## called, and what they care about.
@@ -200,7 +204,7 @@ const REFUSALS := {
 	"seat_taken": "เทพของคุณถูกเปิดเล่นจากอีกหน้าจอหนึ่ง",
 	"not_your_land": "คุณไม่มีสิทธิ์สั่งในแดนนี้",
 	"too_far": "ไกลเกินไป ต้องอยู่ห่างจากเมืองของคุณไม่เกิน 2 แดน",
-	"not_at_war": "ใช้พิโรธกับแดนของเทพอื่นได้เฉพาะตอนทำสงครามกัน",
+	"not_at_war": "ทำได้เฉพาะกับแดนของเทพที่กำลังทำสงครามกัน",
 	"newcomer_protected": "เทพองค์นี้ยังได้รับความคุ้มครองของผู้มาใหม่",
 	"away_protected": "ผู้เล่นไม่อยู่ เมืองจึงได้รับความคุ้มครอง",
 	"struck_recently": "แดนนี้เพิ่งถูกโจมตี ต้องเว้น 90 วัน",
@@ -217,6 +221,11 @@ const REFUSALS := {
 	"wonder_stands": "สิ่งมหัศจรรย์นี้มีอยู่แล้วในโลก และมีได้แห่งเดียว",
 	"wonder_not_ready": "เมืองนี้ยังมีไม่ครบตามที่ต้องใช้",
 	"wonder_begun": "เมืองนี้กำลังสร้างสิ่งมหัศจรรย์อยู่แล้ว",
+	"no_way_there": "ไม่มีทางไปถึง ต้องผ่านแดนของเทพที่ไม่ใช่มิตร หรือต้องมีท่าเรือก่อน",
+	"army_is_out": "กองทัพของเมืองนี้ออกไปแล้ว",
+	"no_army": "เมืองนี้ไม่มีกองทัพให้เรียกกลับ",
+	"left_in_peace": "เมืองนั้นเพิ่งผ่านศึก ไม่มีใครอยากกลับไปอีกตอนนี้",
+	"besieged_by_another": "เทพองค์อื่นล้อมเมืองนั้นอยู่แล้ว",
 	"version": "หน้าจอกับเซิร์ฟเวอร์เป็นคนละเวอร์ชัน เปิดใหม่ทั้งคู่จากโค้ดชุดเดียวกัน",
 }
 
@@ -227,6 +236,27 @@ const OFFERS := {
 	"trade": "เปิดการค้า", "ally": "เป็นพันธมิตร", "peace": "สงบศึก", "protect": "รับเป็นบริวาร", "serve": "ขอเป็นบริวาร",
 }
 const OFFER_BY_NUMBER := ["trade", "ally", "peace", "protect", "serve"]
+## How near war is to a town.
+const THREATS := {
+	"quiet": "ไม่มีศัตรูอยู่ใกล้ จึงไม่มีใครต้องเป็นทหาร",
+	"uneasy": "มีเมืองของคู่แข่งอยู่ใกล้ ชาวเมืองเริ่มฝึกทหารไว้บ้าง",
+	"menaced": "มีเมืองของศัตรูอยู่ใกล้ ชาวเมืองเตรียมรับศึก",
+	"embroiled": "อยู่ในสงคราม และมีเมืองของอีกฝ่ายอยู่ใกล้",
+}
+## What still keeps the soldiers of a town at home.
+const LACKS := {
+	"soldiers": "ทหารยังไม่พอ", "drill": "เพิ่งเรียกคน ยังรวมพลไม่เสร็จ", "rest": "ทหารเพิ่งกลับมาและยังเหนื่อย",
+	"food": "เสบียงไม่พอ", "season": "ต้องรอให้พ้นฤดูหนาว", "besieged": "มีข้าศึกอยู่หน้าเมืองหรือกำลังมา", "way": "ไม่มีทางไป",
+}
+## In the order of the reasons why soldiers go home.
+const RETREATS := [
+	"เสร็จธุระแล้ว", "เทพเรียกกลับ", "ไม่มีเหตุให้รบต่อ", "ขาดเสบียง", "ทหารหมดกำลังใจ", "รบแพ้", "เหลือทหารน้อยเกินไป",
+	"ต้องกลับไปป้องกันเมืองของตัวเอง",
+]
+## In the order of the reasons why a side wins a battle.
+const EDGES := [
+	"โชคช่วย เพราะสองฝ่ายสูสีกัน", "มีคนมากกว่า", "ฝึกมาดีกว่า", "มีอาวุธครบกว่า", "อาวุธดีกว่า", "กำลังใจดีกว่า", "มีผู้นำที่ดีกว่า", "ได้เปรียบที่ชัยภูมิ",
+]
 const OMENS := [
 	"เกิดน้ำท่วม", "เกิดโรคพืช", "พบสายแร่", "พบซากอารยธรรมเก่า", "เกิดพายุ", "เกิดแผ่นดินไหว", "เกิดไฟป่า", "เกิดโรคระบาด",
 	"หนาวจัด", "พบบ่อเวทมนตร์", "มีผู้ลี้ภัยมาถึง",
@@ -293,6 +323,25 @@ static func god(id: float, scene: Dictionary) -> String:
 	return scene.globe.gods[int(id) - 1].avatar.name if id > 0 else "เมืองอิสระ"
 
 
+static func whose(id: float, scene: Dictionary) -> String:
+	return "ของคุณ" if id == scene.you else "ของ %s" % god(id, scene)
+
+
+## A god who does what the next word says. Only a name needs a space before it.
+static func does(id: float, scene: Dictionary) -> String:
+	return god(id, scene) + ("" if id == scene.you else " ")
+
+
+## What soldiers took from a town.
+static func spoils(p: Dictionary) -> String:
+	var out: PackedStringArray = []
+	if p.coins > 0:
+		out.append("เหรียญ %s" % number(p.coins))
+	if p.food > 0:
+		out.append("อาหาร %s หน่วย" % number(p.food))
+	return " กับ".join(out)
+
+
 ## The climate of the continent a region lies on.
 static func zone(region: int, scene: Dictionary) -> String:
 	return scene.zones[region % int(scene.cols) / int(scene.span) if scene.span > 0 else 0]
@@ -324,7 +373,7 @@ static func history(line: Dictionary, scene: Dictionary, of_world: bool) -> Stri
 			return "ก่อตั้ง %s มีคน %d คน" % [who, p.population] if p.has("population") else "ก่อตั้ง %s" % who
 		"HARVEST": return "เก็บเกี่ยวครั้งแรก ได้อาหาร %s หน่วย" % number(p.food)
 		"BUILDING_DONE": return "สร้าง%sหลังแรก" % BUILDINGS[BUILDING_BY_NUMBER[int(p.building)]]
-		"MIRACLE": return "%sทำปาฏิหาริย์ \"%s\" ที่นี่เป็นครั้งแรก" % [god(p.god, scene), POWERS[POWER_BY_NUMBER[int(p.power)]][0]]
+		"MIRACLE": return "%sทำปาฏิหาริย์ \"%s\" ที่นี่เป็นครั้งแรก" % [does(p.god, scene), POWERS[POWER_BY_NUMBER[int(p.power)]][0]]
 	var event := {"event_type": line.k, "payload": p, "name": who, "gods": line.get("g", []), "region": line.region}
 	if of_world and line.k in ["TIER_CHANGED", "ERA_BEGAN"]:
 		return "%sเป็นแห่งแรกของโลก" % _tell(event, scene)
@@ -345,7 +394,7 @@ static func describe(event: Dictionary, scene: Dictionary) -> String:
 static func _tell(event: Dictionary, scene: Dictionary) -> String:
 	var p: Dictionary = event.get("payload", {})
 	var who: String = event.get("name", "")
-	var ruler := god(scene.globe.regions[int(event.region)].ruler, scene) if event.region >= 0 else ""
+	var ruler := does(scene.globe.regions[int(event.region)].ruler, scene) if event.region >= 0 else ""
 	var gods: Array = event.get("gods", []).map(func(id): return god(id, scene))
 	match event.event_type:
 		"SETTLEMENT_FOUNDED": return "ก่อตั้ง %s มีคน %d คน" % [who, p.population]
@@ -365,19 +414,21 @@ static func _tell(event: Dictionary, scene: Dictionary) -> String:
 		"WOODS_OPENED": return "สภาเลิกอนุรักษ์ป่า"
 		"TIER_CHANGED": return "กลายเป็น%s" % TIERS[TIER_BY_NUMBER[int(p.to)]]
 		"PRAYER": return "ชาวบ้านอธิษฐาน%s" % PLEAS[PLEA_BY_NUMBER[int(p.plea)]]
-		"PRAYER_ANSWERED": return "%sตอบคำอธิษฐาน%s มีผู้ศรัทธาใหม่ %d คน" % [god(p.god, scene), PLEAS[PLEA_BY_NUMBER[int(p.plea)]], p.converts]
+		"PRAYER_ANSWERED": return "%sตอบคำอธิษฐาน%s มีผู้ศรัทธาใหม่ %d คน" % [does(p.god, scene), PLEAS[PLEA_BY_NUMBER[int(p.plea)]], p.converts]
 		"PRAYER_UNANSWERED": return "คำอธิษฐาน%sไร้คำตอบ ศรัทธาเสื่อมลง" % PLEAS[PLEA_BY_NUMBER[int(p.plea)]]
 		"MIRACLE":
-			var text := "ปาฏิหาริย์ของ%s: %s" % [god(p.god, scene), POWERS[POWER_BY_NUMBER[int(p.power)]][0]]
+			var text := "ปาฏิหาริย์%s: %s" % [whose(p.god, scene), POWERS[POWER_BY_NUMBER[int(p.power)]][0]]
 			if p.has("shielded"):
 				text += " แต่เกราะคุ้มเมืองรับไว้ได้"
-			if p.has("dead"):
+			if p.has("dead") and (p.houses + p.dead > 0 or not p.has("fallen")):
 				text += " บ้านพัง %d หลัง ตาย %d คน" % [p.houses, p.dead]
+			if p.has("fallen"):
+				text += " โดนค่าย%s ทหารตาย %d คน" % [whose(p.by, scene), p.fallen]
 			return text
 		"DIVINE_EXHAUSTION": return "เทพฝืนพลังจนหมดแรง ธรรมชาติปั่นป่วน พัก %d วัน" % p.days
 		"POWER_LEARNED": return "%sเรียนรู้พลัง%s" % [ruler, POWERS[POWER_BY_NUMBER[int(p.power)]][0]]
 		"HOLY_GROUND": return "เกิดสถานที่ศักดิ์สิทธิ์จากปาฏิหาริย์"
-		"COUNSEL": return "%sชี้นำสภาให้%s" % [god(p.god, scene), POLICIES[POLICY_BY_NUMBER[int(p.policy)]]]
+		"COUNSEL": return "%sชี้นำสภาให้%s" % [does(p.god, scene), POLICIES[POLICY_BY_NUMBER[int(p.policy)]]]
 		"ONE_FAITH": return "%sประกาศให้มีศาสนาเดียว" % ruler
 		"FAITH_FREED": return "%sให้ทุกคนเชื่อได้ตามใจ" % ruler
 		"FAITH_LEADER": return "%s เป็นผู้นำศาสนา" % who
@@ -437,10 +488,10 @@ static func _tell(event: Dictionary, scene: Dictionary) -> String:
 		"BOYCOTT": return "พ่อค้าปิดร้านประท้วง %d วัน" % p.days
 		"DENOUNCED": return "นักบวชเทศน์ตำหนิผู้ปกครองและเทพของเมือง ศรัทธาลดลง"
 		"PLOT": return "ตระกูลใหญ่ก่อการ ยึดเงินคลังไป %s เหรียญ" % number(p.coins)
-		"BACKED": return "%sหนุนหลัง%s" % [god(p.god, scene), BLOCS[BLOC_BY_NUMBER[int(p.bloc)]][0]]
-		"LEVY": return "%sขอให้%s" % [god(p.god, scene), "เก็บภาษีหนักขึ้น" if p.by > 0 else "ลดภาษี"]
+		"BACKED": return "%sหนุนหลัง%s" % [does(p.god, scene), BLOCS[BLOC_BY_NUMBER[int(p.bloc)]][0]]
+		"LEVY": return "%sขอให้%s" % [does(p.god, scene), "เก็บภาษีหนักขึ้น" if p.by > 0 else "ลดภาษี"]
 		"UPRISING": return "ชาวเมืองลุกฮือ เลิกเชื่อฟัง%s และเป็นเมืองอิสระ" % god(p.from, scene)
-		"LAND_CHANGED_HANDS": return "เปลี่ยนไปอยู่ใต้การปกครองของ%s (เดิม %s)" % [god(p.to, scene), god(p.from, scene)]
+		"LAND_CHANGED_HANDS": return "%s%s (เดิม %s)" % ["ถูกยึดไปอยู่ใต้การปกครอง" if p.has("force") else "เปลี่ยนไปอยู่ใต้การปกครอง", whose(p.to, scene), god(p.from, scene)]
 		"COLONY": return "%s ส่งคน %d คนจาก %s ไปตั้งเมืองใหม่ที่ %s" % [gods[0], p.people, town(p.from, scene), town(p.region, scene)]
 		"GOD_ARRIVED": return "%s มาถึงโลกนี้ และตั้งเมืองที่ %s" % [gods[0], town(p.region, scene)]
 		"OFFER": return "%s เสนอ%sต่อ %s" % [gods[0], OFFERS[OFFER_BY_NUMBER[int(p.kind)]], gods[1]]
@@ -462,7 +513,29 @@ static func _tell(event: Dictionary, scene: Dictionary) -> String:
 		"CONTRACT_BROKEN": return "%s ผิดสัญญากับ %s" % gods
 		"CALL_FOR_HELP": return "%s ถูกโจมตี และขอให้ %s ช่วยภายใน %d วัน" % [gods[0], gods[1], p.days]
 		"CALL_ANSWERED": return "%s ออกมาปกป้อง %s ตามสัญญา" % gods
-		"DEED": return "%sบรรลุเป้าหมาย: %s ได้ศรัทธา %s" % [god(p.god, scene), DEEDS.values()[int(p.deed)][0], number(p.faith)]
+		"ROUSED": return "%sเรียกชาวเมืองให้ยกทัพไป%s %s" % [does(p.god, scene), "ช่วย" if p.help > 0 else "ตี", town(p.to, scene)]
+		"CALL_FADED": return "ชาวเมืองเลิกคิดจะยกทัพไป %s เพราะเตรียมตัวไม่พร้อมสักที" % town(p.to, scene)
+		"ARMY_LEFT": return "%s นำทหาร %d คนออกไป%s %s" % [who, p.men, "ช่วย" if p.help > 0 else "ตี", town(p.to, scene)]
+		"ARMY_HOME":
+			var text := "%sทหาร %d คนกลับจาก %s ถึงบ้านแล้ว" % [who + " นำ" if who != "" else "", p.men, town(p.from, scene)]
+			if p.lost > 0:
+				text += " เสียไป %d คน" % p.lost
+			if p.coins + p.food > 0:
+				text += " ได้%sมาด้วย" % spoils(p)
+			return text
+		"ARMY_LOST": return "ทหาร %d คนที่ไป %s ไม่มีใครได้กลับมา" % [p.men, town(p.from, scene)]
+		"SIEGE_BEGAN": return "กองทัพ %d คน%s จาก %s มาล้อมเมือง" % [p.men, whose(p.by, scene), town(p.from, scene)]
+		"SIEGE_LIFTED": return "กองทัพ%s เลิกล้อมเมืองหลัง %d วัน เพราะ%s" % [whose(p.by, scene), p.days, RETREATS[int(p.why)]]
+		"TOWN_FREED": return "กองทัพ%s ถอนออกจากเมืองที่ยึดไว้ เพราะ%s" % [whose(p.by, scene), RETREATS[int(p.why)]]
+		"BATTLE":
+			var sides := [whose(p.by, scene), whose(p.god, scene)]
+			if p.kept == 0:
+				sides.reverse()
+			return "รบกันนอกเมือง ทหาร%s ชนะทหาร%s เพราะ%s ฝ่ายล้อมตาย %d จาก %d คน ฝ่ายเมืองตาย %d จาก %d คน" % [sides[0], sides[1], EDGES[int(p.why)], p.lost, p.men, p.killed, p.foes]
+		"TOWN_TAKEN":
+			var text := "เมืองแตกหลังถูกล้อม %d วัน ทหาร%s %s มีคนตาย %d คน" % [p.days, whose(p.by, scene), "เข้ายึดเมืองไว้" if p.held > 0 else "ปล้นแล้วถอนกลับ", p.dead]
+			return text + (" เสีย%s" % spoils(p) if p.coins + p.food > 0 else "")
+		"DEED": return "%sบรรลุเป้าหมาย: %s ได้ศรัทธา %s" % [does(p.god, scene), DEEDS.values()[int(p.deed)][0], number(p.faith)]
 		"FEAT":
 			var text := "ทั้งโลกร่วมกันบรรลุ \"%s\" เทพทุกองค์ได้ศรัทธา %s" % [FEATS.values()[int(p.feat)][0], number(p.faith)]
 			return text + (" ผู้ทำมากที่สุดคือ %s" % gods[0] if event.gods[0] > 0 else "")

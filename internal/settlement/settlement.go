@@ -179,7 +179,11 @@ func planFields(w *world.State) {
 	forage := s.ForageLast * 8 / 10
 	left := max(s.Stock[world.Food]+forage/2-need*200, 0)
 	wanted := need*(world.DaysPerYear+reserve)*105/100 - left - forage
-	own := max((wanted+f.YieldGuess-1)/f.YieldGuess, 0)
+	// Food from other towns is nothing to raise more children on. People who live by
+	// what they buy take their land to be as full as if it had none left, and notice
+	// it before the coins run out.
+	bought := min(s.Abroad.Got[world.Food], left)
+	own := max((wanted+bought+f.YieldGuess-1)/f.YieldGuess, 0)
 	// Grow some for other towns too, on whatever land and hands are left.
 	wanted += min(s.Abroad.Orders[world.Food], need*ForTrade)
 	count := max((wanted+f.YieldGuess-1)/f.YieldGuess, 0)

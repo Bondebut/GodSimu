@@ -12,6 +12,7 @@ type GlobeView struct {
 	Offers    []OfferView      `json:"offers"` // to and from you
 	Contracts []world.Contract `json:"contracts"`
 	Caravans  []CaravanView    `json:"caravans"`
+	Armies    []ArmyView       `json:"armies"`
 }
 
 type RegionView struct {
@@ -40,6 +41,7 @@ type RegionView struct {
 	Unrest     int64        `json:"unrest"`
 	Sick       bool         `json:"sick"`
 	Omens      []world.Omen `json:"omens,omitempty"` // only those a prophet has seen, on your own land
+	Siege      *SiegeView   `json:"siege,omitempty"`
 }
 
 // SwayView is one god's hold on a region, 0 to One.
@@ -86,7 +88,9 @@ type CaravanView struct {
 // never met are shown as strangers rather than introduced.
 func ViewGlobe(g *world.Globe, you *world.God) GlobeView {
 	day := g.Day()
-	out := GlobeView{Contracts: append([]world.Contract{}, g.Contracts...), Offers: []OfferView{}, Caravans: []CaravanView{}}
+	out := GlobeView{
+		Contracts: append([]world.Contract{}, g.Contracts...), Offers: []OfferView{}, Caravans: []CaravanView{}, Armies: viewArmies(g, you),
+	}
 	for _, w := range g.Regions {
 		s := &w.Settlement
 		v := RegionView{
@@ -95,7 +99,7 @@ func ViewGlobe(g *world.Globe, you *world.God) GlobeView {
 			Market: s.Has(world.MarketPlace) > 0, Free: g.Free(w), Ruler: w.Ruler, Holder: w.Grace.Holder,
 			Slipping: w.Grace.Slipping, Flocks: []SwayView{}, Earned: s.Abroad.Earned / world.One, Spent: s.Abroad.Spent / world.One,
 			Prayers: len(w.Grace.Prayers), Rule: s.Politics.Rule.String(), Era: s.Lore.Era.String(),
-			Unrest: s.Politics.Unrest, Sick: s.Sick > 0,
+			Unrest: s.Politics.Unrest, Sick: s.Sick > 0, Siege: viewSiege(g, w),
 		}
 		for good := range s.Abroad.Sent {
 			v.Sent[good], v.Got[good] = s.Abroad.Sent[good]/world.One, s.Abroad.Got[good]/world.One

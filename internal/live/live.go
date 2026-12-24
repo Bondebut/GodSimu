@@ -21,11 +21,12 @@ import (
 	"github.com/Bondebut/GodSimu/internal/divine"
 	"github.com/Bondebut/GodSimu/internal/race"
 	"github.com/Bondebut/GodSimu/internal/simulation"
+	"github.com/Bondebut/GodSimu/internal/warfare"
 	"github.com/Bondebut/GodSimu/internal/world"
 )
 
 // Release names this build to players and in the records it keeps.
-const Release = "0.8.0-early-access"
+const Release = "0.9.0-early-access"
 
 // RealTick is the time a tick takes when the world runs at its own pace: a world
 // year in 7.5 days.
@@ -73,7 +74,8 @@ type Wish struct {
 	Lands   int          `json:"lands"`   // create: continents, one if left out
 	Race    string       `json:"race"`    // create, enter
 	Avatar  world.Avatar `json:"avatar"`
-	Region  int          `json:"region"` // look, cast, counsel, decree, back, levy, inspire
+	Region  int          `json:"region"` // look, cast, counsel, decree, back, levy, inspire, rouse, recall
+	Target  int          `json:"target"` // rouse: the region to march to
 	Power   string       `json:"power"`  // cast, unlock
 	Tile    int          `json:"tile"`
 	Faith   int64        `json:"faith"`  // offer
@@ -261,8 +263,17 @@ func (l *World) hears(god *world.God, e *world.Event) bool {
 	switch e.Type {
 	case "OFFER", "OFFER_DECLINED":
 		return slices.Contains(e.Gods, god.ID)
-	case "LAND_CHANGED_HANDS", "UPRISING", "VISION", "TOWN_FELL":
+	case "LAND_CHANGED_HANDS", "UPRISING", "VISION", "TOWN_FELL", "TOWN_TAKEN":
 		return true
+	case "SIEGE_BEGAN", "SIEGE_LIFTED", "TOWN_FREED", "BATTLE", "MIRACLE":
+		// Whoever has soldiers there hears of it too.
+		if e.Payload["by"] == int64(god.ID) || e.Payload["god"] == int64(god.ID) {
+			return true
+		}
+	case "ARMY_LEFT":
+		if l.globe.Regions[e.Payload["to"]].Ruler == god.ID {
+			return true // it is coming to them
+		}
 	case "DEED":
 		return e.Payload["god"] == int64(god.ID)
 	}
@@ -493,7 +504,7 @@ func (l *World) grant(p *player, wish Wish) error {
 func (l *World) wish(p *player, wish Wish) error {
 	g, god := l.globe, p.god
 	switch wish.Do {
-	case "look", "cast", "counsel", "decree", "back", "levy", "inspire":
+	case "look", "cast", "counsel", "decree", "back", "levy", "inspire", "rouse", "recall":
 		if wish.Region < 0 || wish.Region >= len(g.Regions) {
 			return divine.Unknown
 		}
@@ -512,6 +523,13 @@ func (l *World) wish(p *player, wish Wish) error {
 			return divine.Levy(god, w, wish.Levy)
 		case "inspire":
 			return aims.Inspire(g, god, w, wish.Wonder)
+		case "rouse":
+			if wish.Target < 0 || wish.Target >= len(g.Regions) {
+				return divine.Unknown
+			}
+			return warfare.Rouse(g, god, w, g.Regions[wish.Target])
+		case "recall":
+			return warfare.Recall(g, god, w)
 		}
 		power, err := divine.ParsePower(wish.Power)
 		if err != nil {

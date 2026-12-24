@@ -188,6 +188,9 @@ func hearPrayers(w *world.State) {
 	day := w.Day()
 	kept := g.Prayers[:0]
 	for _, p := range g.Prayers {
+		if p.Plea == world.PleaSafety && s.Siege.By == 0 {
+			continue // they were spared, whoever they owe it to
+		}
 		if day < p.Until {
 			kept = append(kept, p)
 			continue
@@ -209,6 +212,7 @@ func hearPrayers(w *world.State) {
 		world.PleaWarmth: s.People.Warmth < 850_000 && w.Season() == world.Winter && day >= g.HearthUntil,
 		world.PleaWoods:  w.ForestCover() < 45,
 		world.PleaHealth: s.Sick > 150,
+		world.PleaSafety: s.Besieged() && day >= g.ShieldUntil,
 	}
 	for plea, asked := range need {
 		if !asked || day < g.Quiet[plea] || waiting(g, world.Plea(plea)) {

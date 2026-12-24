@@ -21,11 +21,12 @@ const (
 	Wine
 	Spice
 	Furs
+	Weapons
 	GoodCount
 )
 
 func (g Good) String() string {
-	return [...]string{"food", "wood", "stone", "planks", "ore", "charcoal", "iron", "tools", "wine", "spice", "furs"}[g]
+	return [...]string{"food", "wood", "stone", "planks", "ore", "charcoal", "iron", "tools", "wine", "spice", "furs", "weapons"}[g]
 }
 
 type Stock [GoodCount]int64
@@ -49,11 +50,12 @@ const (
 	Priest
 	Artisan
 	Scholar
+	Soldier
 	JobCount
 )
 
 func (j Job) String() string {
-	return [...]string{"none", "farmer", "forager", "woodcutter", "builder", "miner", "sawyer", "smith", "merchant", "priest", "artisan", "scholar"}[j]
+	return [...]string{"none", "farmer", "forager", "woodcutter", "builder", "miner", "sawyer", "smith", "merchant", "priest", "artisan", "scholar", "soldier"}[j]
 }
 
 // Hands is an amount of work for each job, in milli-worker-days.
@@ -136,20 +138,24 @@ const (
 	Works
 	Tower
 	Monument
-	// The wonders of the world come last. Each can stand in one place only.
+	// These are the wonders of the world. Each can stand in one place only.
 	WorldTree
 	Lighthouse
 	WorldForge
 	GreatLibrary
 	SkyGarden
 	Cathedral
+	// People put these up only when they fear for their town.
+	Barracks
+	Walls
 	BuildingCount
 )
 
 func (k BuildingKind) String() string {
 	return [...]string{"none", "sawmill", "quarry", "granary", "market", "mine", "kiln", "smelter", "smithy", "town_hall", "temple",
 		"school", "harbour", "vineyard", "spice_garden", "fur_lodge", "works", "tower", "monument",
-		"world_tree", "lighthouse", "world_forge", "great_library", "sky_garden", "cathedral"}[k]
+		"world_tree", "lighthouse", "world_forge", "great_library", "sky_garden", "cathedral",
+		"barracks", "walls"}[k]
 }
 
 type Building struct {

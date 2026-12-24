@@ -12,6 +12,7 @@ const SHORT := {
 	"sorrow": preload("res://sound/sorrow.ogg"), "howl": preload("res://sound/howl.ogg"), "built": preload("res://sound/built.ogg"),
 	"bloom": preload("res://sound/bloom.ogg"), "hearth": preload("res://sound/hearth.ogg"), "thunder": preload("res://sound/thunder.ogg"),
 	"shield": preload("res://sound/shield.ogg"), "restore": preload("res://sound/restore.ogg"), "wrath": preload("res://sound/wrath.ogg"),
+	"horn": preload("res://sound/horn.ogg"), "battle": preload("res://sound/battle.ogg"),
 }
 const MIRACLES := {
 	"fertility": "bloom", "growth": "bloom", "hearth": "hearth", "rain": "thunder", "shield": "shield", "restore": "restore", "wrath": "wrath",
@@ -29,7 +30,7 @@ const AIR_HOLD := 6.0
 const ROUNDS := 2 # how often a piece is heard before a rest
 const REST := 45.0
 ## The least time between two of the same sound. News can come many a second.
-const GAPS := {"tap": 0.04, "built": 12.0, "prayer": 8.0, "sorrow": 10.0}
+const GAPS := {"tap": 0.04, "built": 12.0, "prayer": 8.0, "sorrow": 10.0, "horn": 6.0, "battle": 6.0}
 const GAP := 1.0
 
 var music := Track.new(MUSIC, HOLD, 0.55)
@@ -157,15 +158,19 @@ func hush() -> void:
 	air.want("")
 
 
-## Only what happens on screen is heard, besides what concerns the whole world.
+## Only what happens on screen is heard, besides war and what concerns the whole world.
 func hear(event: Dictionary, region: int) -> void:
 	match event.event_type:
 		"DEED", "FEAT", "VISION":
 			play("goal")
 		"WONDER_DONE":
 			play("wonder")
-		"WONDER_BEATEN", "WONDER_FELL", "WAR", "TOWN_FELL":
+		"WONDER_BEATEN", "WONDER_FELL", "WAR", "TOWN_FELL", "ARMY_LOST":
 			play("sorrow")
+		"ARMY_LEFT", "SIEGE_BEGAN":
+			play("horn")
+		"BATTLE":
+			play("battle")
 		_:
 			if event.region != region:
 				return

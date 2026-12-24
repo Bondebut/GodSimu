@@ -168,8 +168,8 @@ func TestFamiliesCarryOn(t *testing.T) {
 		}
 	}
 	for job := world.NoJob; job < world.JobCount; job++ {
-		if !worked[job] {
-			t.Errorf("nobody is a %s", job)
+		if worked[job] == (job == world.Soldier) { // there are none in peace
+			t.Errorf("somebody is a %s: %t", job, worked[job])
 		}
 	}
 }

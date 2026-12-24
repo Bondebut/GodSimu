@@ -28,6 +28,7 @@ import (
 	"github.com/Bondebut/GodSimu/internal/settlement"
 	"github.com/Bondebut/GodSimu/internal/territory"
 	"github.com/Bondebut/GodSimu/internal/trade"
+	"github.com/Bondebut/GodSimu/internal/warfare"
 	"github.com/Bondebut/GodSimu/internal/wildlife"
 	"github.com/Bondebut/GodSimu/internal/world"
 )
@@ -52,8 +53,8 @@ type Engine struct {
 // rules: weather first, then nature, then what people make of it and believe about
 // it, who among them makes a name, and last what the council decides from the
 // outcome. Between regions the animals wander first, then come the gods, who rules,
-// what is traded, what befalls, and what the gods make of each other. Then all of
-// it is held against what gods strive for, and written down.
+// what is traded, who marches against whom, what befalls, and what the gods make of
+// each other. Then all of it is held against what gods strive for, and written down.
 func New() *Engine {
 	return &Engine{
 		systems: []System{
@@ -71,7 +72,7 @@ func New() *Engine {
 			figures.System{},
 			council.System{},
 		},
-		shared: []func(*world.Globe){wildlife.Roam, divine.Reign, territory.Run, trade.Run, fate.Run, diplomacy.Run, aims.Run, (*world.Globe).Chronicle},
+		shared: []func(*world.Globe){wildlife.Roam, divine.Reign, territory.Run, trade.Run, warfare.Run, fate.Run, diplomacy.Run, aims.Run, (*world.Globe).Chronicle},
 	}
 }
 
@@ -187,6 +188,43 @@ func validateGods(g *world.Globe) error {
 			return fmt.Errorf("an empty caravan: %+v", c)
 		}
 	}
+	return validateArmies(g)
+}
+
+// validateArmies checks that every soldier who is away is with an army, and that
+// every town in trouble has one before it.
+func validateArmies(g *world.Globe) error {
+	away := map[int]int64{}
+	camps := map[int]int{}
+	for i := range g.Armies {
+		a := &g.Armies[i]
+		if a.Men <= 0 || a.Food < 0 || a.Weapons < 0 || a.Coins < 0 || a.Morale < 0 || a.Morale > world.One || away[a.Home] > 0 {
+			return fmt.Errorf("an army that cannot be: %+v", *a)
+		}
+		p := &g.Regions[a.Home].Settlement.People
+		for k := range p.Persons {
+			if n := &p.Persons[k]; n.Army == a.ID {
+				away[a.Home]++
+				if n.Job != world.Soldier {
+					return fmt.Errorf("a %s in army %d: %+v", n.Job, a.ID, *n)
+				}
+			}
+		}
+		if away[a.Home] != a.Men {
+			return fmt.Errorf("%d of %d soldiers of army %d are on the roll at home", away[a.Home], a.Men, a.ID)
+		}
+		if a.Camped {
+			camps[a.To] = a.God
+		}
+	}
+	for i, w := range g.Regions {
+		if p := &w.Settlement.People; p.Out != away[i] {
+			return fmt.Errorf("region %d: %d soldiers away, %d with the armies", i, p.Out, away[i])
+		}
+		if by := w.Settlement.Siege.By; by != camps[i] {
+			return fmt.Errorf("region %d is besieged by god %d and has the army of god %d before it", i, by, camps[i])
+		}
+	}
 	return nil
 }
 
@@ -261,6 +299,7 @@ func validatePeople(w *world.State) error {
 	p := &s.People
 	var cohorts [race.MaxAge][2]int64
 	members := map[int64]bool{}
+	var out int64
 	for i := range p.Persons {
 		n := &p.Persons[i]
 		if n.Devotion < 0 || n.Devotion > world.One || n.Creed != world.OldWays && s.Religion.Since[n.Creed] == 0 {
@@ -271,14 +310,17 @@ func validatePeople(w *world.State) error {
 		}
 		cohorts[n.Age][n.Sex]++
 		members[n.Home] = true
+		if n.Army != 0 {
+			out++
+		}
 		if n.Spouse != 0 {
 			if m := p.Person(n.Spouse); m == nil || m.Spouse != n.ID || m.Home != n.Home {
 				return fmt.Errorf("person %d has a broken marriage", n.ID)
 			}
 		}
 	}
-	if cohorts != p.Cohorts {
-		return fmt.Errorf("the cohorts do not match the %d people", len(p.Persons))
+	if cohorts != p.Cohorts || out != p.Out {
+		return fmt.Errorf("the cohorts do not match the %d people, of whom %d are away", len(p.Persons), out)
 	}
 	coins := s.Market.Treasury
 	for _, h := range p.Households {

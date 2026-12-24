@@ -21,6 +21,10 @@ const (
 	ForgeGift = 200
 )
 
+// CutOff is the share of the usual work outside the houses that can still be done
+// while an army lies before the town, per thousand.
+const CutOff = 400
+
 // countHands adds up what each occupation can do today.
 func countHands(s *world.Settlement) {
 	s.Hands = world.Hands{}
@@ -93,18 +97,22 @@ func work(w *world.State) {
 	offered := c.free
 	total := offered.Total()
 	wild, canFind, meat := foraging(w)
+	fields, timber := farmDemand(w), woodDemand(s)
+	if s.Besieged() {
+		// Nobody leaves the walls, and the land beyond the nearest houses is lost.
+		c.do(world.Soldier, c.free[world.Soldier])
+		canFind, fields, timber = canFind*CutOff/world.One, fields*CutOff/world.One, timber*CutOff/world.One
+	}
 
 	forage := c.do(world.Forager, canFind)
 	// Hungry people look for food first, except that the harvest is food.
 	if s.Stock[world.Food] < s.DailyNeed()*30 && w.Season() != world.Autumn {
 		forage += c.call(world.Forager, min(canFind, total*600/world.One)-forage)
 	}
-	fields := farmDemand(w)
 	farmed := c.do(world.Farmer, fields)
 	farmed += c.call(world.Farmer, min(fields, total*850/world.One)-farmed)
 	farm(w, farmed)
 
-	timber := woodDemand(s)
 	cut := c.do(world.Woodcutter, timber)
 	houses, public := houseDemand(s), projectDemand(s)
 	built := c.do(world.Builder, houses+public)
@@ -121,6 +129,7 @@ func work(w *world.State) {
 
 	c.do(world.Priest, c.free[world.Priest])
 	c.do(world.Scholar, c.free[world.Scholar])
+	c.do(world.Soldier, c.free[world.Soldier])
 
 	// Everyone left over helps out, but no job takes all hands.
 	cut += c.call(world.NoJob, min(timber, total*400/world.One)-cut)

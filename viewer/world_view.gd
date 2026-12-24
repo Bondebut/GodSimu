@@ -70,8 +70,10 @@ const BUILDINGS: Array[Texture2D] = [
 	preload("res://art/works.svg"), preload("res://art/tower.svg"), preload("res://art/monument.svg"),
 	preload("res://art/world_tree.svg"), preload("res://art/lighthouse.svg"), preload("res://art/world_forge.svg"),
 	preload("res://art/great_library.svg"), preload("res://art/sky_garden.svg"), preload("res://art/cathedral.svg"),
+	preload("res://art/barracks.svg"), preload("res://art/walls.svg"),
 ]
 const WONDERS := 19 # the first of them
+const AFTER_WONDERS := 25
 const RUINS: Array[Texture2D] = [preload("res://art/ruin_wall.svg"), preload("res://art/ruin_columns.svg"), preload("res://art/ruin_stones.svg")]
 const RELIC := preload("res://art/ruin_monument.svg") # what a great town leaves behind
 const RUIN_LOOK := 3 # tens
@@ -317,7 +319,7 @@ func _draw_thing(on: Node2D, i: int) -> void:
 	var look := looks[i]
 	if look >= BUILDING_LOOK:
 		var kind := look / BUILDING_LOOK
-		if kind >= WONDERS:
+		if kind >= WONDERS and kind < AFTER_WONDERS:
 			_put(on, BUILDINGS[kind], at - Vector2(48, 92))
 		else:
 			_paint(on, style.get(Text.BUILDING_BY_NUMBER[kind], BUILDINGS[kind]), Rect2(at - Vector2(31, 42), Vector2(62, 60)))

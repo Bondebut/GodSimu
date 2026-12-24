@@ -12,6 +12,7 @@ import (
 	"github.com/Bondebut/GodSimu/internal/race"
 	"github.com/Bondebut/GodSimu/internal/territory"
 	"github.com/Bondebut/GodSimu/internal/trade"
+	"github.com/Bondebut/GodSimu/internal/warfare"
 	"github.com/Bondebut/GodSimu/internal/world"
 )
 
@@ -47,8 +48,8 @@ func befriend(t *testing.T, g *world.Globe, a, b int, kind world.OfferKind, term
 	}
 }
 
-// TestTradeEasesHunger runs the same worlds with closed and open borders. In one
-// world luck can go either way, so it adds several up.
+// TestTradeEasesHunger runs the same worlds with closed and open borders. Luck can
+// still go either way in one of them, but hardly in more, and never by and large.
 func TestTradeEasesHunger(t *testing.T) {
 	t.Parallel()
 	const seeds, years = 8, 45
@@ -81,15 +82,19 @@ func TestTradeEasesHunger(t *testing.T) {
 		}
 	})
 	var hungry, starved [2]int64
-	for open := range 2 {
-		for seed := range seeds {
+	worse := 0
+	for seed := range seeds {
+		for open := range 2 {
 			hungry[open] += days[open][seed]
 			starved[open] += dead[open][seed]
 		}
+		if days[1][seed] > days[0][seed] {
+			worse++
+		}
 	}
 	t.Logf("closed borders and allies: %v hungry days, %v dead from want", days, dead)
-	if hungry[1] >= hungry[0] || starved[1] >= starved[0] {
-		t.Errorf("trade did not ease hunger: %v hungry days, %v dead", hungry, starved)
+	if hungry[1]*5 > hungry[0]*4 || starved[1] >= starved[0] || worse > 1 {
+		t.Errorf("trade did not ease hunger enough: %v hungry days, %v dead, %d worlds were worse off", hungry, starved, worse)
 	}
 }
 
@@ -567,7 +572,16 @@ func TestAnythingGodsDoToEachOtherIsSound(t *testing.T) {
 				bless(g.Gods...)
 				from, to := 1+pick(5), pick(7) // some of them do not exist
 				w := g.Regions[pick(len(g.Regions))]
-				switch pick(8) {
+				switch pick(10) {
+				case 8, 9:
+					// Whom they march on is left to chance, and so is whether they may.
+					for _, home := range g.Regions {
+						if home.Settled() && home.Ruler != 0 && pick(4) > 0 {
+							note("rouse", warfare.Rouse(g, home.God, home, w))
+						} else if home.Ruler != 0 && pick(4) == 0 {
+							note("recall", warfare.Recall(g, home.God, home))
+						}
+					}
 				case 0, 1:
 					terms := world.Terms{Tribute: int64(pick(400)), Defend: pick(2) == 0, Passage: pick(2) == 0, Peace: pick(2) == 0}
 					note("offer", diplomacy.Propose(g, from, to, world.OfferKind(pick(6)), terms))
@@ -595,7 +609,7 @@ func TestAnythingGodsDoToEachOtherIsSound(t *testing.T) {
 					note("levy", divine.Levy(g.God(from), w, int64(pick(3)-1)))
 				}
 			}
-			for _, what := range []string{"offer", "answer", "declare enemy", "declare war", "release", "miracle", "counsel", "back", "levy"} {
+			for _, what := range []string{"offer", "answer", "declare enemy", "declare war", "release", "miracle", "counsel", "back", "levy", "rouse", "recall"} {
 				if worked[what] == 0 {
 					t.Errorf("%s never worked", what)
 				}

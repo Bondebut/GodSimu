@@ -42,7 +42,8 @@ const (
 	// town of the same god or of an ally that cannot pay, per thousand.
 	Gift = 500
 	// Purse is the share of their savings families will spend on foreign goods
-	// in a month, per thousand, and HungryPurse the same when food runs short.
+	// in a month, per thousand, and HungryPurse the same on food when what is in
+	// sight will not last, and on anything once people go hungry.
 	Purse       = 100
 	HungryPurse = 400
 	// Toll is the share of what a town earns abroad that its council keeps.
@@ -52,11 +53,11 @@ const (
 	Rumour = 2
 )
 
-// weight is how heavy a unit is, a ration of food being one.
-var weight = world.Stock{
+// Weight is how heavy a unit is, a ration of food being one.
+var Weight = world.Stock{
 	world.Food: 1, world.Wood: 10, world.Stone: 12, world.Planks: 8,
 	world.Ore: 10, world.Charcoal: 6, world.Iron: 10, world.Tools: 5,
-	world.Wine: 4, world.Spice: 1, world.Furs: 3,
+	world.Wine: 4, world.Spice: 1, world.Furs: 3, world.Weapons: 5,
 }
 
 // Welcome reports whether two gods let their towns trade.
@@ -74,10 +75,11 @@ func Welcome(g *world.Globe, a, b int) bool {
 	return c != nil && c.Terms.Passage
 }
 
-// Open reports whether caravans can pass between two regions: both have a market,
-// their gods allow it, and there is a way that avoids hostile land.
+// Open reports whether caravans can pass between two regions: both have a market and
+// no army at the gate, their gods allow it, and there is a way that avoids hostile
+// land.
 func Open(g *world.Globe, a, b *world.State) bool {
-	if a == b || !a.Settled() || !b.Settled() ||
+	if a == b || !a.Settled() || !b.Settled() || a.Settlement.Besieged() || b.Settlement.Besieged() ||
 		a.Settlement.Has(world.MarketPlace) == 0 || b.Settlement.Has(world.MarketPlace) == 0 || !Welcome(g, a.Ruler, b.Ruler) {
 		return false
 	}
@@ -156,8 +158,8 @@ func Run(g *world.Globe) {
 func arrive(g *world.Globe) {
 	food := make([]int64, len(g.Regions))
 	g.Caravans = slices.DeleteFunc(g.Caravans, func(c world.Caravan) bool {
-		if g.Day() < c.Due {
-			return false
+		if g.Day() < c.Due || g.Regions[c.To].Settlement.Besieged() {
+			return false // nobody gets through to a town under siege
 		}
 		// If the town has died, the goods are lost on the road.
 		if w := g.Regions[c.To]; w.Settled() {
@@ -223,7 +225,7 @@ func lanes(g *world.Globe) []lane {
 			}
 			days, carriage := journey(g, a, b)
 			for good := range world.GoodCount {
-				here := a.Settlement.Market.Price[good]*(world.One+Handling)/world.One + weight[good]*carriage
+				here := a.Settlement.Market.Price[good]*(world.One+Handling)/world.One + Weight[good]*carriage
 				there := b.Settlement.Market.Price[good]
 				if there <= here {
 					continue
@@ -241,12 +243,12 @@ func lanes(g *world.Globe) []lane {
 
 func ship(g *world.Globe, l lane, carry []int64, orders []world.Stock) {
 	buyer := &l.to.Settlement
-	asked := min(lack(l.to, l.good), funds(buyer)*world.One/l.price)
+	asked := min(lack(l.to, l.good), funds(l.to, l.good)*world.One/l.price)
 	if asked <= 0 {
 		return
 	}
 	orders[l.from.Index][l.good] += asked
-	room := (carry[l.from.Index] + carry[l.to.Index]) / weight[l.good]
+	room := (carry[l.from.Index] + carry[l.to.Index]) / Weight[l.good]
 	amount := min(asked, spare(l.from, l.good), room)
 	if amount < world.One {
 		return
@@ -261,7 +263,7 @@ func ship(g *world.Globe, l lane, carry []int64, orders []world.Stock) {
 
 // load puts goods on the road with the merchants of both towns.
 func load(g *world.Globe, l lane, amount int64, carry []int64) {
-	heavy := amount * weight[l.good]
+	heavy := amount * Weight[l.good]
 	own := min(heavy, carry[l.from.Index])
 	carry[l.from.Index] -= own
 	carry[l.to.Index] -= heavy - own
@@ -288,7 +290,7 @@ func relieve(g *world.Globe, carry []int64) {
 			days, _ := journey(g, from, to)
 			l := lane{from: from, to: to, good: world.Food, days: days}
 			amount := min(lack(to, world.Food), spare(from, world.Food)*Gift/world.One,
-				(carry[from.Index]+carry[to.Index])/weight[world.Food])
+				(carry[from.Index]+carry[to.Index])/Weight[world.Food])
 			if amount >= world.One {
 				load(g, l, amount, carry)
 			}
@@ -327,18 +329,23 @@ func lack(w *world.State, good world.Good) int64 {
 	return economy.Home(s).Target[good] - coming
 }
 
-func purse(s *world.Settlement) int64 {
-	if s.Hungry {
+// purse is the share of their savings that families will spend on a good from
+// elsewhere, per thousand. They do not wait for empty plates to buy food: by then the
+// other towns would have none left to sell.
+func purse(w *world.State, good world.Good) int64 {
+	lasts, wait := w.FoodOutlook()
+	if w.Settlement.Hungry || good == world.Food && lasts < wait {
 		return HungryPurse
 	}
 	return Purse
 }
 
-// funds is what a town can still spend abroad this month.
-func funds(s *world.Settlement) int64 {
+// funds is what a town can still spend abroad this month, on one good.
+func funds(w *world.State, good world.Good) int64 {
+	s, share := &w.Settlement, purse(w, good)
 	n := s.Market.Treasury / 2
 	for _, h := range s.People.Households {
-		n += h.Coins * purse(s) / world.One
+		n += h.Coins * share / world.One
 	}
 	return max(n-s.Abroad.Spent, 0)
 }
@@ -384,6 +391,9 @@ func earn(g *world.Globe, w *world.State, coins int64) {
 	p, hands := &s.People, max(s.Workforce(), 1)
 	pool := left
 	for i := range p.Persons {
+		if p.Persons[i].Army != 0 {
+			continue
+		}
 		part := pool * s.Traits().Ability(p.Persons[i].Age) / hands
 		p.Household(p.Persons[i].Home).Coins += part
 		left -= part

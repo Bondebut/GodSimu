@@ -43,8 +43,8 @@ const (
 	// what any day of work is, milli-coins.
 	PublicDay = 500
 	LeastDay  = 50
-	// SteadyDay is the same for those who trade, pray and teach. It is less, for
-	// they work all year round and nobody else does.
+	// SteadyDay is the same for those who trade, pray, teach and stand guard. It is
+	// less, for they work all year round and nobody else does.
 	SteadyDay = 330
 	// FieldDays is the work a field takes over a year.
 	FieldDays = 175
@@ -69,7 +69,7 @@ const (
 var BasePrice = world.Stock{
 	world.Food: 100, world.Wood: 1000, world.Stone: 1200, world.Planks: 2000,
 	world.Ore: 1600, world.Charcoal: 3200, world.Iron: 10_000, world.Tools: 18_000,
-	world.Wine: 2500, world.Spice: 2500, world.Furs: 2500,
+	world.Wine: 2500, world.Spice: 2500, world.Furs: 2500, world.Weapons: 17_000,
 }
 
 // TaxRate is the share of trade a policy asks for, per thousand. Whoever governs
@@ -125,7 +125,7 @@ func cost(s *world.Settlement, good world.Good) int64 {
 		job = world.Miner
 	case world.Planks:
 		job = world.Sawyer
-	case world.Charcoal, world.Iron, world.Tools:
+	case world.Charcoal, world.Iron, world.Tools, world.Weapons:
 		job = world.Smith
 	case world.Wine, world.Spice, world.Furs:
 		job = world.Artisan
@@ -160,6 +160,7 @@ func DayValue(s *world.Settlement) world.Hands {
 		world.Merchant:   SteadyDay,
 		world.Priest:     SteadyDay,
 		world.Scholar:    SteadyDay,
+		world.Soldier:    SteadyDay,
 	}
 	for i := range s.Buildings {
 		r := &Recipes[s.Buildings[i].Kind]
@@ -214,7 +215,10 @@ func marketDay(w *world.State) {
 	bills := make(map[int64]int64, len(p.Households))
 	for i := range p.Persons {
 		n := &p.Persons[i]
-		bills[n.Home] += food*r.Need(n.Age)/need + fuel/p.Total() + tools*r.Ability(n.Age)/workforce
+		bills[n.Home] += fuel / p.Total()
+		if n.Army == 0 {
+			bills[n.Home] += food*r.Need(n.Age)/need + tools*r.Ability(n.Age)/workforce
+		}
 	}
 	var pool, spare int64
 	for i := range p.Households {
@@ -250,6 +254,9 @@ func marketDay(w *world.State) {
 	for i := range p.Persons {
 		n := &p.Persons[i]
 		shares[i] = s.Labour(n) * rate[n.Job] / world.One
+		if n.Army != 0 {
+			shares[i] = r.Ability(n.Age) * SteadyDay / world.One // their families live on it
+		}
 		all += shares[i]
 	}
 	left := pool
