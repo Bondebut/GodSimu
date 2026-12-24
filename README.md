@@ -1,0 +1,26 @@
+# EON: Gods of the Living World
+
+ต้นแบบจำลองโลก (Milestone 1): หมู่บ้านที่ปลูกข้าว ตัดไม้ สร้างบ้าน อดอยาก และฟื้นตัวเองได้โดยไม่มีผู้เล่นสั่ง
+
+- [กติกาจำลองโลก](docs/world-simulation.md)
+- `internal/`, `cmd/` แกนจำลอง (Go 1.27)
+- `viewer/` หน้าจอดูโลก (Godot 4.8)
+
+## รัน
+
+```sh
+go run ./cmd/simulation -seed 9 -years 60          # ตารางรายปี
+go run ./cmd/simulation -seed 9 -replay out.json   # บันทึกไว้เปิดในหน้าจอดูโลก
+go run ./cmd/simulation -save world.json           # แล้วเล่นต่อด้วย -load world.json
+go test ./...
+```
+
+เปิดหน้าจอดูโลก: เปิดโฟลเดอร์ `viewer` ใน Godot แล้วกด F5 จะเล่นโลกตัวอย่าง 60 ปี ลากเพื่อเลื่อน หมุนล้อเมาส์เพื่อซูม
+
+เปิดบันทึกของตัวเอง:
+
+```sh
+godot --path viewer -- --replay=/path/to/out.json
+```
+
+ฟอนต์ Noto Sans Thai ใช้สัญญาอนุญาต [SIL OFL 1.1](viewer/fonts/OFL.txt)

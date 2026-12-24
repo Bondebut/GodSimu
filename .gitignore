@@ -1,0 +1,4 @@
+/out/
+*.exe
+/viewer/.godot/
+/viewer/build/
