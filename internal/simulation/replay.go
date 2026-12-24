@@ -12,7 +12,7 @@ import (
 
 // ViewerVersion changes whenever the viewer has to change to read a Scene or a
 // Frame.
-const ViewerVersion = 4
+const ViewerVersion = 5
 
 // Scene is what stays the same for as long as one region is watched.
 type Scene struct {

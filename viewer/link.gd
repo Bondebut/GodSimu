@@ -5,8 +5,9 @@ extends Node
 signal received(message: Dictionary)
 signal joined
 signal lost
+signal missed # nobody answered
 
-const VERSION := 4
+const VERSION := 5
 const RETRY := 2.0 # seconds
 
 var host := "127.0.0.1"
@@ -16,6 +17,7 @@ var player := "" # tells apart several players on this computer
 var peer := StreamPeerTCP.new()
 var pending := PackedByteArray()
 var greeted := false
+var tried := false
 var wait := 0.0
 
 
@@ -36,9 +38,14 @@ func _process(delta: float) -> void:
 			if greeted:
 				greeted = false
 				lost.emit()
+				tried = false
+			if tried:
+				tried = false
+				missed.emit()
 			wait -= delta
 			if wait <= 0:
 				wait = RETRY
+				tried = true
 				peer = StreamPeerTCP.new()
 				peer.connect_to_host(host, port)
 

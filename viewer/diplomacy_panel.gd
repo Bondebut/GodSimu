@@ -16,17 +16,12 @@ var chosen := 0
 var terms := {"tribute": 100, "defend": true, "passage": true, "peace": true}
 var drawn := "" # what the panel shows now, to rebuild it only when that changes
 
-var scroll := ScrollContainer.new()
 var box := Ui.column(6)
 
 
 func _ready() -> void:
 	custom_minimum_size.x = 420
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size.y = 540
-	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(box)
-	add_child(scroll)
+	add_child(box)
 
 
 func setup(new_scene: Dictionary, is_live: bool) -> void:

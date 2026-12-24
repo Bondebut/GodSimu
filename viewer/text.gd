@@ -1,6 +1,23 @@
 extends RefCounted
 ## Every word the player reads, by the key the simulation uses.
 
+const GUIDE := """คุณเป็นเทพ ไม่ใช่เจ้าเมือง ชาวบ้านทำนา สร้างบ้าน และตัดสินใจกันเอง คุณเปลี่ยนเงื่อนไขของโลกให้พวกเขา
+
+1. ดูเมืองที่มุมซ้ายบน อาหารที่เหลือน้อยกว่า 100 วันคือสัญญาณเตือน
+2. เปิด "เทพ" ถ้ามีคำอธิษฐาน ให้ใช้พลังที่ตอบได้ก่อนหมดเวลา แล้วผู้คนจะศรัทธามากขึ้น
+3. ศรัทธาเพิ่มเองทุกวัน แปลงเป็นพลังเพื่อใช้ปาฏิหาริย์ หรือใช้เรียนพลังใหม่ ใช้พลังติดกันมากไปจะเหนื่อยล้าและแพงขึ้น
+4. เปิด "ศาสนา" เพื่อชี้นำสภาว่าควรเน้นอาหารหรืออุตสาหกรรม
+5. เปิด "แผนที่โลก" กับ "การทูต" เพื่อดูเทพองค์อื่น ค้าขาย หรือเป็นพันธมิตร
+
+เลื่อนแผนที่ด้วยการลาก ซูมด้วยล้อเมาส์หรือสองนิ้ว อ่านหน้านี้อีกครั้งและส่งความเห็นได้ที่ปุ่ม "เมนู" ด้านล่าง"""
+
+# News worth telling someone who has been away.
+const HEADLINES := [
+	"DROUGHT_STARTED", "FOOD_SHORTAGE", "FLOOD", "BLIGHT", "TIER_CHANGED", "SCHISM", "STRIFE", "CIVILIZATION_EVOLVED",
+	"VEIN_FOUND", "RUINS_FOUND", "UPRISING", "LAND_CHANGED_HANDS", "COLONY", "GOD_ARRIVED", "OFFER", "TRADE_PACT", "ALLIANCE",
+	"PEACE", "PACT_ENDED", "ENEMIES", "WAR", "VASSAL", "REBELLION", "CONTRACT_BROKEN", "CALL_FOR_HELP", "MIRACLE",
+]
+
 const SEASONS := ["ฤดูใบไม้ผลิ", "ฤดูร้อน", "ฤดูใบไม้ร่วง", "ฤดูหนาว"]
 const TIERS := {
 	"abandoned": "ร้าง", "outpost": "จุดตั้งถิ่นฐาน", "village": "หมู่บ้าน", "town": "เมือง",
@@ -53,6 +70,8 @@ const PATHS := {
 const RACE_PATHS := [["imperial", "merchant", "arcane"], ["high", "guardian", "ancient"], ["deep", "forge", "mechanist"]]
 
 const REFUSALS := {
+	"too_fast": "ส่งคำสั่งเร็วเกินไป รอสักครู่",
+	"not_kept": "เซิร์ฟเวอร์เก็บความเห็นลงไฟล์ไม่ได้",
 	"locked": "ยังไม่ได้เรียนรู้พลังนี้",
 	"already_unlocked": "เรียนรู้พลังนี้แล้ว",
 	"exhausted": "คุณเหนื่อยล้าเกินไป รอให้ฟื้นก่อน",
@@ -129,6 +148,19 @@ const TEMPER_HINTS := {
 }
 
 
+## A stretch of world days in years and months.
+static func span(days: float) -> String:
+	var months := int(days) / 30
+	if months == 0:
+		return "%d วัน" % days
+	var parts: PackedStringArray = []
+	if months >= 12:
+		parts.append("%d ปี" % (months / 12))
+	if months % 12 > 0:
+		parts.append("%d เดือน" % (months % 12))
+	return " ".join(parts)
+
+
 static func number(n: float) -> String:
 	var digits := str(absi(int(n)))
 	var out := ""
@@ -176,6 +208,7 @@ static func _tell(event: Dictionary, scene: Dictionary) -> String:
 		"FOOD_SHORTAGE_ENDED": return "พ้นภาวะอาหารขาดแคลน"
 		"FAMILIES_ARRIVED": return "ครอบครัวใหม่ย้ายเข้า %d คน" % p.people
 		"PEOPLE_LEFT": return "ย้ายหนีความอดอยาก %d คน" % p.people
+		"LAND_SEEKERS": return "ที่นาไม่พอ มีคนออกไปหาที่ใหม่ %d คน" % p.people
 		"BUILDING_DONE": return "สร้าง%sเสร็จ" % BUILDINGS[BUILDING_BY_NUMBER[int(p.building)]]
 		"BUILDING_LOST": return "%sพังลง" % BUILDINGS[BUILDING_BY_NUMBER[int(p.building)]]
 		"POLICY_CHANGED": return "สภาเปลี่ยนนโยบายเป็น%s" % POLICIES[POLICY_BY_NUMBER[int(p.to)]]

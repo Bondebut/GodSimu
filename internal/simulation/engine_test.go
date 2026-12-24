@@ -158,6 +158,28 @@ func TestLoadRejectsOtherRules(t *testing.T) {
 	}
 }
 
+// TestLoadContinuesOldRules checks that a world from the rules before these goes on
+// under these, and is saved as one of them.
+func TestLoadContinuesOldRules(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, 1)
+	runYears(t, w, 2)
+	g := globeOf(w)
+	g.Rules = world.OldestRules
+	path := filepath.Join(t.TempDir(), "save.json")
+	if err := g.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := world.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Rules != world.RulesVersion {
+		t.Errorf("rules version %d, want %d", loaded.Rules, world.RulesVersion)
+	}
+	runGlobe(t, loaded, world.DaysPerYear)
+}
+
 // TestVillagesEndure is the balance target: for a century, a village of any race
 // grows, builds, meets hard years, and comes through them. It has to hold whether
 // the god sleeps or answers every prayer it can.

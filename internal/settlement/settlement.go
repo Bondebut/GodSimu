@@ -151,6 +151,7 @@ func planFields(w *world.State) {
 	forage := s.ForageLast * 8 / 10
 	left := max(s.Stock[world.Food]+forage/2-need*200, 0)
 	wanted := need*(world.DaysPerYear+reserve)*105/100 - left - forage
+	own := max((wanted+f.YieldGuess-1)/f.YieldGuess, 0)
 	// Grow some for other towns too, on whatever land and hands are left.
 	wanted += min(s.Abroad.Orders[world.Food], need*ForTrade)
 	count := max((wanted+f.YieldGuess-1)/f.YieldGuess, 0)
@@ -198,6 +199,7 @@ func planFields(w *world.State) {
 		return plots[a].index < plots[b].index
 	})
 	count = min(count, (farmland+max(mayClear, 0))*MaxPlanted/1000)
+	f.Crowding = max(own-count, 0) * world.One / max(own, 1)
 	for _, p := range plots {
 		if f.Fields >= count {
 			break

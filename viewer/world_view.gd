@@ -1,5 +1,6 @@
 extends Node2D
-## Draws one frame of a recorded world as an isometric map.
+## Draws the land of one region as an isometric map. It is cut into chunks, and only
+## the ones that look different and are on screen are drawn again, a few at a time.
 
 const HALF := Vector2(32, 16)
 const GRASS := 1
@@ -47,6 +48,8 @@ const BUILDINGS: Array[Texture2D] = [
 	preload("res://art/temple.svg"),
 ]
 const BUILDING_LOOK := 10000
+const CHUNK := 8 # tiles along each side
+const CHUNKS_PER_FRAME := 6
 const PEAK := preload("res://art/peak.svg")
 
 var width := 0
@@ -56,7 +59,41 @@ var looks := PackedInt32Array()
 var month := 0
 var drought := false
 var centre := 0
-var stale := true
+
+var across := 0 # chunks
+var grounds: Array[Node2D] = []
+var things: Array[Node2D] = [] # above every ground
+var stale := PackedByteArray() # by chunk
+var waiting := false # whether any chunk is stale
+var atlas: ImageTexture
+var places := {} # where each texture lies in the atlas
+
+
+func _ready() -> void:
+	_pack()
+
+
+## Puts every picture into one texture, so that a chunk is one thing to draw.
+func _pack() -> void:
+	var pictures: Array[Texture2D] = [SNOW, CROP, PINE, OAK, HOUSE, PEAK]
+	pictures.append_array(TILES.values())
+	pictures.append_array(BUILDINGS.slice(1))
+	var at := Vector2i(2, 2)
+	var row := 0
+	for picture in pictures:
+		var size := Vector2i(picture.get_size())
+		if at.x + size.x + 2 > 512:
+			at = Vector2i(2, at.y + row + 4)
+			row = 0
+		places[picture] = Rect2(at, size)
+		at.x += size.x + 4
+		row = maxi(row, size.y)
+	var sheet := Image.create_empty(512, at.y + row + 2, false, Image.FORMAT_RGBA8)
+	for picture in pictures:
+		var image := picture.get_image()
+		image.convert(Image.FORMAT_RGBA8)
+		sheet.blit_rect(image, Rect2i(Vector2i.ZERO, image.get_size()), Vector2i(places[picture].position))
+	atlas = ImageTexture.create_from_image(sheet)
 
 
 func setup(replay: Dictionary) -> void:
@@ -66,21 +103,86 @@ func setup(replay: Dictionary) -> void:
 	centre = int(replay.centre_y) * width + int(replay.centre_x)
 	looks.resize(width * height)
 	looks.fill(0)
+	across = ceili(width / float(CHUNK))
+	var count := across * ceili(height / float(CHUNK))
+	if grounds.size() != count:
+		for old in grounds + things:
+			old.queue_free()
+		grounds = _layer(count, _draw_ground)
+		things = _layer(count, _draw_things)
+		stale.resize(count)
+	_redraw_all()
+
+
+func _layer(count: int, draw: Callable) -> Array[Node2D]:
+	var out: Array[Node2D] = []
+	for i in count:
+		var node := Node2D.new()
+		node.draw.connect(draw.bind(i))
+		add_child(node)
+		out.append(node)
+	return out
+
+
+## Draws the whole land at once, for a first look at it.
+func _redraw_all() -> void:
+	stale.fill(0)
+	waiting = false
+	for node in grounds + things:
+		node.queue_redraw()
 
 
 ## Applies a frame's changed tiles: index, look, index, look...
 func apply(changes: Array) -> void:
 	for i in range(0, changes.size(), 2):
-		looks[int(changes[i])] = int(changes[i + 1])
-		stale = true
+		var tile := int(changes[i])
+		looks[tile] = int(changes[i + 1])
+		stale[tile / width / CHUNK * across + tile % width / CHUNK] = 1
+		waiting = true
 
 
 func show_month(new_month: int, in_drought: bool) -> void:
-	if stale or month != new_month or drought != in_drought:
-		queue_redraw()
-	stale = false
-	month = new_month
-	drought = in_drought
+	if month != new_month or drought != in_drought:
+		month = new_month
+		drought = in_drought
+		stale.fill(1)
+		waiting = true
+
+
+func _process(_delta: float) -> void:
+	if not waiting:
+		return
+	var view := get_canvas_transform().affine_inverse() * get_viewport_rect()
+	var left := CHUNKS_PER_FRAME
+	waiting = false
+	for i in stale.size():
+		if stale[i] == 0:
+			continue
+		waiting = true
+		if view.intersects(_chunk_rect(i)):
+			stale[i] = 0
+			grounds[i].queue_redraw()
+			things[i].queue_redraw()
+			left -= 1
+			if left == 0:
+				return
+
+
+## Everything a chunk may paint on, trees and roofs included.
+func _chunk_rect(i: int) -> Rect2:
+	var corner := Vector2(i % across, i / across) * CHUNK
+	var top := Vector2(corner.x - corner.y, corner.x + corner.y) * HALF
+	return Rect2(top - Vector2(CHUNK * HALF.x + 32, 64), Vector2(CHUNK * HALF.x * 2 + 64, CHUNK * HALF.y * 2 + 96))
+
+
+func _tiles_of(chunk: int) -> PackedInt32Array:
+	var out: PackedInt32Array = []
+	var x := chunk % across * CHUNK
+	var y := chunk / across * CHUNK
+	for row in range(y, mini(y + CHUNK, height)):
+		for column in range(x, mini(x + CHUNK, width)):
+			out.append(row * width + column)
+	return out
 
 
 func tile_position(index: int) -> Vector2:
@@ -101,44 +203,55 @@ func village_position() -> Vector2:
 	return tile_position(centre)
 
 
-func _draw() -> void:
+func _draw_ground(chunk: int) -> void:
 	var land := LAND_TINT[month]
 	if drought:
 		land *= Color(1.15, 0.92, 0.7)
-	for i in looks.size():
-		_draw_ground(i, land)
-	for i in looks.size():
-		_draw_things(i)
+	for i in _tiles_of(chunk):
+		_draw_tile(grounds[chunk], i, land)
 
 
-func _draw_ground(i: int, land: Color) -> void:
+func _paint(on: Node2D, picture: Texture2D, box: Rect2, tint := Color.WHITE) -> void:
+	on.draw_texture_rect_region(atlas, box, places[picture], tint)
+
+
+func _put(on: Node2D, picture: Texture2D, at: Vector2, tint := Color.WHITE) -> void:
+	_paint(on, picture, Rect2(at, places[picture].size), tint)
+
+
+func _draw_tile(on: Node2D, i: int, land: Color) -> void:
 	var at := tile_position(i) - Vector2(33, 17)
 	var look := looks[i]
 	var kind := look % 100 / 10
 	if look >= BUILDING_LOOK and int(biomes[i]) == MOUNTAIN:
-		draw_texture(TILES.rock, at)
+		_put(on, TILES.rock, at)
 	elif look >= 100:
-		draw_texture(TILES.grass, at, land)
+		_put(on, TILES.grass, at, land)
 	elif kind == 2:
-		draw_texture(TILES.field, at)
-		draw_texture(CROP, at, CROP_TINT[month])
+		_put(on, TILES.field, at)
+		_put(on, CROP, at, CROP_TINT[month])
 	elif kind == 1:
-		draw_texture(TILES.plough, at, land.lerp(Color.WHITE, 0.4))
+		_put(on, TILES.plough, at, land.lerp(Color.WHITE, 0.4))
 	else:
 		match int(biomes[i]):
-			GRASS: draw_texture(TILES.grass, at, land)
-			FOREST: draw_texture(TILES.woods, at, land)
-			MOUNTAIN: draw_texture(TILES.rock, at)
-			_: draw_texture(TILES.water, at)
+			GRASS: _put(on, TILES.grass, at, land)
+			FOREST: _put(on, TILES.woods, at, land)
+			MOUNTAIN: _put(on, TILES.rock, at)
+			_: _put(on, TILES.water, at)
 	if SNOW_BY_MONTH[month] > 0 and int(biomes[i]) != 0:
-		draw_texture(SNOW, at, Color(1, 1, 1, SNOW_BY_MONTH[month]))
+		_put(on, SNOW, at, Color(1, 1, 1, SNOW_BY_MONTH[month]))
 
 
-func _draw_things(i: int) -> void:
+func _draw_things(chunk: int) -> void:
+	for i in _tiles_of(chunk):
+		_draw_thing(things[chunk], i)
+
+
+func _draw_thing(on: Node2D, i: int) -> void:
 	var at := tile_position(i)
 	var look := looks[i]
 	if look >= BUILDING_LOOK:
-		draw_texture_rect(BUILDINGS[look / BUILDING_LOOK], Rect2(at - Vector2(31, 42), Vector2(62, 60)), false)
+		_paint(on, BUILDINGS[look / BUILDING_LOOK], Rect2(at - Vector2(31, 42), Vector2(62, 60)))
 		return
 	if look >= 100:
 		var houses := look / 100
@@ -146,10 +259,10 @@ func _draw_things(i: int) -> void:
 			# Two rows of five, back to front.
 			var spot := Vector2(n % 5 - 2, n / 5 * 1.0 - 0.5)
 			var offset := Vector2((spot.x - spot.y * 2) * 9.6, (spot.x + spot.y * 2) * 4.8)
-			draw_texture_rect(HOUSE, Rect2(at + offset - Vector2(8, 13), Vector2(16, 17.5)), false)
+			_paint(on, HOUSE, Rect2(at + offset - Vector2(8, 13), Vector2(16, 17.5)))
 		return
 	if int(biomes[i]) == MOUNTAIN:
-		draw_texture(PEAK, at - Vector2(33, 42))
+		_put(on, PEAK, at - Vector2(33, 42))
 		return
 	var trees := look % 10
 	if trees == 0:
@@ -162,4 +275,4 @@ func _draw_things(i: int) -> void:
 		var size := Vector2(22, 34) * (0.62 + 0.045 * trees)
 		var pine := (h & 3) == 0
 		var tint := Color.WHITE if pine else LEAF_TINT[month]
-		draw_texture_rect(PINE if pine else OAK, Rect2(at + offset - size * Vector2(0.5, 0.92), size), false, tint)
+		_paint(on, PINE if pine else OAK, Rect2(at + offset - size * Vector2(0.5, 0.92), size), tint)

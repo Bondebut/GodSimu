@@ -46,8 +46,12 @@ const (
 	leaveBelow     = 800_000
 	// LeaveRate is the chance each month that a hungry family leaves, per
 	// thousand. The poor are twice as likely to go.
-	LeaveRate     = 50
-	LeaveRatePoor = 100
+	LeaveRate = 50
+	// CrowdedLeave is the same where the land has no fields left for more people,
+	// at a crowding of One: they go before the hunger comes. CrowdedBirths is how
+	// much less often children are born there, per thousand.
+	CrowdedLeave  = 6
+	CrowdedBirths = 200
 )
 
 type System struct{}
@@ -132,6 +136,7 @@ func births(r *world.Rand, s *world.Settlement) {
 	// Families without a roof of their own have half as many children.
 	housed := min(s.Houses*world.BedsPerHouse, total)
 	rate = rate * (total + housed) / (2 * total) * traits.Births / world.One
+	rate = rate * (world.One - s.Farm.Crowding*CrowdedBirths/world.One) / world.One
 	for i := range int(total) {
 		n := &p.Persons[i]
 		if age := traits.HumanAge(n.Age); n.Sex != world.Female || n.Spouse == 0 || age < 16 || age >= 45 {
@@ -155,7 +160,14 @@ func migrate(w *world.State) {
 	r := world.NewRand(w.Seed, world.StreamMigration, w.Tick)
 
 	if p.Nutrition < leaveBelow {
-		leave(w, r)
+		leave(w, r, LeaveRate)
+		return
+	}
+
+	if s.Farm.Crowding > 0 {
+		if w.Season() != world.Winter {
+			leave(w, r, CrowdedLeave*s.Farm.Crowding/world.One)
+		}
 		return
 	}
 
@@ -176,21 +188,25 @@ func migrate(w *world.State) {
 	w.Emit("FAMILIES_ARRIVED", map[string]int64{"people": families * 4, "population": p.Total()})
 }
 
-// leave sends some hungry families away.
-func leave(w *world.State, r *world.Rand) {
+// leave sends some families away, for hunger or for want of land.
+func leave(w *world.State, r *world.Rand, rate int64) {
 	s := &w.Settlement
 	p := &s.People
 	gone := map[int64]bool{}
 	for i := range p.Households {
 		h := &p.Households[i]
-		chance := int64(LeaveRate)
+		chance := rate
 		if h.Coins < world.CoinsPerSettler {
-			chance = LeaveRatePoor
+			chance *= 2
 		}
 		gone[h.ID] = r.Intn(1000) < chance
 	}
 	if left := Leave(s, gone); left > 0 {
-		w.Emit("PEOPLE_LEFT", map[string]int64{"people": left, "population": p.Total()})
+		kind := "PEOPLE_LEFT"
+		if p.Nutrition >= leaveBelow {
+			kind = "LAND_SEEKERS"
+		}
+		w.Emit(kind, map[string]int64{"people": left, "population": p.Total()})
 	}
 }
 

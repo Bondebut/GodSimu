@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	longestWish  = 16 << 10
+	longestWish  = 8 << 10
 	writeTimeout = 10 * time.Second
 	joinTimeout  = 5 * time.Second
 	// mostConnections is how many can be open at once.
@@ -33,7 +33,8 @@ type player struct {
 	out  chan []byte
 	once sync.Once
 	gone chan struct{}
-	host bool // on this computer
+	host bool   // on this computer
+	from string // address
 
 	// The rest belongs to the goroutine in World.Run.
 	key    string     // hashed
@@ -59,10 +60,20 @@ func (l *World) Serve(ctx context.Context, in net.Listener) error {
 			conn.Close() // full
 			continue
 		}
-		p := &player{conn: conn, out: make(chan []byte, 32), gone: make(chan struct{}), host: local(conn)}
+		p := &player{conn: conn, out: make(chan []byte, 4*wishBurst), gone: make(chan struct{}), host: local(conn), from: origin(conn)}
+		if !p.host && !l.door.open(p.from, time.Now()) {
+			conn.Close()
+			<-l.seats
+			continue
+		}
 		go p.write()
 		go func() {
-			defer func() { <-l.seats }()
+			defer func() {
+				if !p.host {
+					l.door.shut(p.from)
+				}
+				<-l.seats
+			}()
 			l.listen(ctx, p)
 		}()
 	}
@@ -95,6 +106,8 @@ func (l *World) listen(ctx context.Context, p *player) {
 	lines.Buffer(nil, longestWish)
 	p.conn.SetReadDeadline(time.Now().Add(joinTimeout))
 	joined := false
+	pace := allowance{left: wishBurst, last: time.Now()}
+	dropped := 0
 	for lines.Scan() {
 		var wish Wish
 		if err := json.Unmarshal(lines.Bytes(), &wish); err != nil || !joined && wish.Do != "join" {
@@ -102,6 +115,7 @@ func (l *World) listen(ctx context.Context, p *player) {
 		}
 		if !joined {
 			if !l.welcome(p, wish.Code) {
+				l.door.wrong(p.from, time.Now())
 				time.Sleep(wrongCode)
 				p.send(Reply{Type: "refused", Do: "join", Why: "bad_code"})
 				p.finish()
@@ -109,7 +123,15 @@ func (l *World) listen(ctx context.Context, p *player) {
 				return
 			}
 			joined = true
+			l.door.right(p.from)
 			p.conn.SetReadDeadline(time.Time{})
+		}
+		if !pace.take(time.Now()) {
+			if dropped++; dropped > patience {
+				break
+			}
+			p.send(Reply{Type: "refused", Do: wish.Do, Why: tooFast, Host: p.host})
+			continue
 		}
 		if !tell(message{from: p, wish: wish}) {
 			return

@@ -24,6 +24,7 @@ var portrait := Avatar.new()
 var hint := Ui.label("", 15, true)
 var problem := Ui.label("", 15, true)
 var cancel_button: Button
+var fit: Ui.Fit
 var warning := Ui.label("โลกปัจจุบันจะถูกเก็บเป็นไฟล์ .old", 14)
 
 
@@ -80,20 +81,27 @@ func _ready() -> void:
 	others_box.select(2)
 	_field(world_fields, "เทพที่โลกเล่นเอง", others_box, world_parts)
 	form.add_child(world_fields)
-	form.add_child(problem)
 	var buttons := Ui.row(12)
 	cancel_button = Ui.button("กลับไปโลกเดิม", func(): cancelled.emit())
 	var shuffle := Ui.button("สุ่มรูปลักษณ์", _shuffle)
 	god_parts.append_array([left, fields, shuffle])
+	buttons.alignment = BoxContainer.ALIGNMENT_END
 	buttons.add_child(shuffle)
 	buttons.add_child(cancel_button)
 	start_button = Ui.button("", _create)
 	buttons.add_child(start_button)
-	form.add_child(buttons)
-	form.add_child(warning)
 	page.add_child(form)
-	add_child(Ui.panel(page, Control.SIZE_SHRINK_CENTER, Control.SIZE_SHRINK_CENTER))
+	fit = Ui.Fit.new(page)
+	var sheet := Ui.column(9)
+	for part in [fit, problem, buttons, warning]:
+		sheet.add_child(part)
+	add_child(Ui.panel(sheet, Control.SIZE_SHRINK_CENTER, Control.SIZE_SHRINK_CENTER))
 	_refresh()
+
+
+func layout(space: Vector2) -> void:
+	fit.limit = space.y - 180
+	fit.fit()
 
 
 ## Opens for a new world ("create", or "replace" when there is one already), to join

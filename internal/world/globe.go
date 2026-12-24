@@ -154,9 +154,10 @@ func Load(path string) (*Globe, error) {
 	if err := json.Unmarshal(data, g); err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
-	if g.Rules != RulesVersion {
-		return nil, fmt.Errorf("%s was saved under rules version %d, this build uses %d", path, g.Rules, RulesVersion)
+	if g.Rules < OldestRules || g.Rules > RulesVersion {
+		return nil, fmt.Errorf("%s was saved under rules version %d, this build can continue %d to %d", path, g.Rules, OldestRules, RulesVersion)
 	}
+	g.Rules = RulesVersion
 	if err := g.check(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
