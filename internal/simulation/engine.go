@@ -51,9 +51,9 @@ type Engine struct {
 // New returns the engine with every system registered. The order is part of the
 // rules: weather first, then nature, then what people make of it and believe about
 // it, who among them makes a name, and last what the council decides from the
-// outcome. Between regions the animals wander first, then the gods act, then who rules, what is traded, what befalls, and what the gods make
-// of each other. Then all of it is held against what gods strive for, and written
-// down.
+// outcome. Between regions the animals wander first, then come the gods, who rules,
+// what is traded, what befalls, and what the gods make of each other. Then all of
+// it is held against what gods strive for, and written down.
 func New() *Engine {
 	return &Engine{
 		systems: []System{

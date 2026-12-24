@@ -217,8 +217,8 @@ func _write_ruins() -> void:
 			lines.append("เมืองโบราณของ%s ร้างมา %s ปี ไม่มีใครรู้ว่าเพราะอะไร" % [Text.RACES[r.race], Text.number((today - r.fell) / scene.days_per_year)])
 		else:
 			lines.append("เมืองของ%s ปีที่ %d ถึง %d %s" % [Text.RACES[r.race], _year(r.get("founded", 0)), _year(r.fell), Text.ENDS[r.end]])
-		var place := Text.town(r.region, scene)
-		lines.append("%s · อยู่%s" % ["เคยมีคนถึง %s คน" % Text.number(r.people) if r.has("people") else Text.ERAS[r.era], "ใกล้ %s" % place if place != r.name else "ที่แดน %d" % (r.region + 1)])
+		var near: String = scene.globe.regions[int(r.region)].get("name", "")
+		lines.append("%s · อยู่%s" % ["เคยมีคนถึง %s คน" % Text.number(r.people) if r.has("people") else Text.ERAS[r.era], "ใกล้ %s" % near if near not in ["", r.name] else "ที่แดน %d" % (r.region + 1)])
 		if r.has("found"):
 			lines.append("คนจาก %s เข้าไปสำรวจในปีที่ %d" % [Text.town(r.by, scene), _year(r.found - 1)])
 		var arts: PackedStringArray = []
