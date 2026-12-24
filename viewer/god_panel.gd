@@ -11,6 +11,7 @@ const Avatar := preload("res://avatar.gd")
 var gifts: Array = []
 var god := {}
 var live := false
+var region := 0
 var chosen := -1
 
 var portrait := Avatar.new()
@@ -62,6 +63,7 @@ func _ready() -> void:
 func setup(scene: Dictionary, is_live: bool) -> void:
 	gifts = scene.gifts
 	live = is_live
+	region = int(scene.region)
 	chosen = -1
 	portrait.show_avatar(scene.avatar)
 	title.text = scene.avatar.name
@@ -130,7 +132,7 @@ func _use() -> void:
 	elif gift.aimed:
 		aiming.emit(gift.key, gift.radius)
 	else:
-		wished.emit({"do": "cast", "power": gift.key})
+		wished.emit({"do": "cast", "region": region, "power": gift.key})
 
 
 ## Twenty faith make one power. Zero asks for as much as there is room for.

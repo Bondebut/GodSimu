@@ -87,8 +87,8 @@ func Propose(g *world.Globe, from, to int, kind world.OfferKind, terms world.Ter
 // sound reports whether an offer could be accepted as things stand.
 func sound(g *world.Globe, o *world.Offer) error {
 	stance := g.Stance(o.From, o.To)
-	if stance == world.War && o.Kind != world.OfferPeace {
-		return AtWar
+	if stance >= world.Enemy && o.Kind != world.OfferPeace {
+		return AtWar // peace comes first
 	}
 	switch o.Kind {
 	case world.OfferTrade:
@@ -107,9 +107,6 @@ func sound(g *world.Globe, o *world.Offer) error {
 		lord, vassal := parties(o)
 		if o.Terms.Tribute < 0 || o.Terms.Tribute > MaxTribute {
 			return BadTerms
-		}
-		if stance == world.Enemy {
-			return AtWar
 		}
 		if old := g.Lord(vassal); old != nil && old.Suzerain == lord {
 			if old.Until-g.Day() > RenewDays {

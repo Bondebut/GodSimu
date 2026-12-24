@@ -320,7 +320,9 @@ func (l *World) join(p *player, wish Wish) {
 	key := hash(wish.Key)
 	for _, other := range slices.Clone(l.players) {
 		if other != p && other.key == key {
-			other.close()
+			// Told why, the other window does not fight for the seat.
+			other.send(Reply{Type: "refused", Do: "join", Why: "seat_taken"})
+			other.finish()
 			l.leave(other)
 		}
 	}

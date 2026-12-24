@@ -1,17 +1,20 @@
 extends Node
-## Plays a world: live, on the server running on this computer, or back from a
-## recording made with `simulation -replay file.json`.
+## Plays a world: live, on a server on this computer or on the local network, or
+## back from a recording made with `simulation -replay file.json`.
 ##   godot --path viewer -- --replay=/path/file.json
-##   godot --path viewer -- --port=7777
+##   godot --path viewer -- --host=192.168.1.5 --port=7777 --code=ABCDE
+##   godot --path viewer -- --player=second   # another player on this computer
 
 const Text := preload("res://text.gd")
 const Ui := preload("res://ui.gd")
 const Creator := preload("res://creator.gd")
 const GodPanel := preload("res://god_panel.gd")
 const FaithPanel := preload("res://faith_panel.gd")
+const WorldPanel := preload("res://world_panel.gd")
+const DiplomacyPanel := preload("res://diplomacy_panel.gd")
 
 const SAMPLE := "res://sample_replay.json"
-const VERSION := 3
+const VERSION := 4
 const SPEEDS: Array[float] = [2, 6, 15] # months per second
 const PACES := [[0, "หยุด"], [-1, "เวลาจริง"], [1, "1 วัน/วิ"], [5, "5 วัน/วิ"], [30, "1 เดือน/วิ"]]
 const LOG_LINES := 6
@@ -25,6 +28,7 @@ const TAP := 10.0 # pixels a finger may slip and still tap
 
 var scene: Dictionary # what stays the same about the world on screen
 var live := false
+var host := false # on the server's own computer
 
 # Recording.
 var frames: Array = []
@@ -45,6 +49,8 @@ var pressed_at := Vector2.ZERO
 var hud := MarginContainer.new()
 var gate := MarginContainer.new() # shown while there is no server
 var gate_text := Ui.label("", 17, true)
+var host_box := LineEdit.new()
+var code_box := LineEdit.new()
 var creator := Creator.new()
 var stats: Label
 var title: Label
@@ -55,6 +61,13 @@ var notice_left := 0.0
 var economy: PanelContainer
 var god_panel := GodPanel.new()
 var faith_panel := FaithPanel.new()
+var world_panel := WorldPanel.new()
+var diplomacy_panel := DiplomacyPanel.new()
+var panels: Array[Control] = [] # on the right, one at a time
+var home_button: Button
+var again_button: Button
+var new_button: Button
+var diplomacy_button: Button
 var goods: GridContainer
 var jobs: GridContainer
 var family: Label
@@ -76,6 +89,14 @@ func _ready() -> void:
 			return
 		if arg.begins_with("--port="):
 			link.port = int(arg.trim_prefix("--port="))
+		if arg.begins_with("--host="):
+			link.host = arg.trim_prefix("--host=")
+		if arg.begins_with("--code="):
+			link.code = arg.trim_prefix("--code=")
+		if arg.begins_with("--player="):
+			link.player = arg.trim_prefix("--player=")
+	host_box.text = link.host if link.host != "127.0.0.1" else ""
+	code_box.text = link.code
 	_knock()
 
 
@@ -87,8 +108,21 @@ func _knock() -> void:
 	live = false
 	hud.hide()
 	creator.hide()
-	gate_text.text = "กำลังรอเซิร์ฟเวอร์บนเครื่องนี้ (พอร์ต %d)\n\nเปิดเทอร์มินัลในโฟลเดอร์ของเกม แล้วรัน\n    go run ./cmd/server\nหน้าจอนี้จะเข้าเกมเองเมื่อพบเซิร์ฟเวอร์" % link.port
+	if link.host == "127.0.0.1":
+		gate_text.text = "กำลังรอเซิร์ฟเวอร์บนเครื่องนี้ (พอร์ต %d)\n\nเปิดเทอร์มินัลในโฟลเดอร์ของเกม แล้วรัน\n    go run ./cmd/server\nหน้าจอนี้จะเข้าเกมเองเมื่อพบเซิร์ฟเวอร์" % link.port
+	else:
+		gate_text.text = "กำลังติดต่อเซิร์ฟเวอร์ที่ %s พอร์ต %d" % [link.host, link.port]
 	gate.show()
+
+
+## Goes to another computer's server, or back to this one with an empty address.
+func _visit() -> void:
+	var address := host_box.text.strip_edges().split(":")
+	link.host = address[0] if address[0] != "" else "127.0.0.1"
+	link.port = int(address[1]) if address.size() > 1 else 7777
+	link.code = code_box.text.strip_edges()
+	link.reconnect()
+	_knock()
 
 
 func _lose() -> void:
@@ -97,14 +131,24 @@ func _lose() -> void:
 
 
 func _receive(message: Dictionary) -> void:
+	host = message.get("host", false)
 	match message.type:
 		"empty":
+			if host:
+				gate.hide()
+				creator.open("create")
+			else:
+				gate_text.text = "เชื่อมต่อแล้ว กำลังรอให้เจ้าของเครื่องสร้างโลก"
+		"lobby":
+			live = false
+			hud.hide()
 			gate.hide()
-			creator.open(false)
+			creator.open("join", message.get("names", []))
 		"world":
+			if not live or message.scene.seed != scene.seed:
+				chronicle = []
 			live = true
 			frames = []
-			chronicle = []
 			gate.hide()
 			creator.hide()
 			_enter(message.scene)
@@ -117,6 +161,7 @@ func _receive(message: Dictionary) -> void:
 			var why: String = Text.REFUSALS.get(message.why, message.why)
 			if message.do == "join":
 				link.close()
+				_knock()
 				gate_text.text = why
 			elif creator.visible:
 				creator.problem.text = why
@@ -126,13 +171,20 @@ func _receive(message: Dictionary) -> void:
 
 func _show_live(frame: Dictionary) -> void:
 	world.apply(frame.tiles)
+	scene.globe = frame.globe
 	for event in frame.get("events", []):
 		chronicle.insert(0, _dated(event))
-		if event.event_type == "MIRACLE":
-			effects.appear(int(event.payload.tile), Text.POWER_BY_NUMBER[int(event.payload.power)])
+		_marvel(event)
 	chronicle.resize(mini(chronicle.size(), LOG_LINES))
 	journal.text = "\n".join(chronicle)
 	_show(frame)
+
+
+## Lets a god appear where they have just worked a miracle on screen.
+func _marvel(event: Dictionary) -> void:
+	if event.event_type == "MIRACLE" and event.region == scene.region:
+		var who: Dictionary = scene.globe.gods[int(event.payload.god) - 1].avatar
+		effects.appear(int(event.payload.tile), Text.POWER_BY_NUMBER[int(event.payload.power)], who)
 
 
 func _show_pace(now: int) -> void:
@@ -141,6 +193,8 @@ func _show_pace(now: int) -> void:
 		resume = now
 	for i in PACES.size():
 		pace_buttons[i].set_pressed_no_signal(PACES[i][0] == now)
+		pace_buttons[i].disabled = not host
+	new_button.visible = host
 
 
 func _wish(wish: Dictionary) -> void:
@@ -196,6 +250,7 @@ func _load(path: String) -> String:
 		return "ไฟล์นี้ไม่ใช่บันทึกโลกที่หน้าจอนี้อ่านได้: %s" % path
 	scene = data
 	frames = data.frames
+	scene.globe = frames[0].globe
 	return ""
 
 
@@ -207,10 +262,10 @@ func show_frame(index: int) -> void:
 		current = -1
 	for i in range(current + 1, index + 1):
 		world.apply(frames[i].tiles)
+	scene.globe = frames[index].globe
 	if index == current + 1:
 		for event in frames[index].get("events", []):
-			if event.event_type == "MIRACLE":
-				effects.appear(int(event.payload.tile), Text.POWER_BY_NUMBER[int(event.payload.power)])
+			_marvel(event)
 	current = index
 	slider.set_value_no_signal(index)
 	journal.text = _journal(index)
@@ -271,6 +326,8 @@ func _enter(new_scene: Dictionary) -> void:
 	effects.setup(scene)
 	god_panel.setup(scene, live)
 	faith_panel.setup(scene, live)
+	world_panel.setup(scene, live)
+	diplomacy_panel.setup(scene, live)
 	_stop_aiming()
 	notice_box.hide()
 	replay_bar.visible = not live
@@ -288,15 +345,19 @@ func _show(frame: Dictionary) -> void:
 	var day := int(frame.day)
 	var day_of_year := day % int(scene.days_per_year)
 	var month := day_of_year / 30
+	scene.day = day
 	world.show_month(month, frame.drought)
 	effects.show_frame(frame)
-	title.text = "%s · %s%s\nปีที่ %d %s%s" % [
-		scene.name, Text.TIERS[frame.tier], Text.RACES[scene.race], day / int(scene.days_per_year) + 1,
+	var place := "%s · %s%s" % [scene.name, Text.TIERS[frame.tier], Text.RACES[scene.race]] if frame.settled else "ดินแดนที่ไม่มีคนอยู่"
+	title.text = "%s\nปีที่ %d %s%s" % [
+		place, day / int(scene.days_per_year) + 1,
 		Text.SEASONS[month / 3], " วันที่ %d" % (day_of_year % 90 + 1) if live else "",
 	]
 	if frame.drought:
 		title.text += " · ภัยแล้ง"
+	var ruler: int = int(frame.globe.regions[int(scene.region)].ruler)
 	var lines := [
+		"ปกครองโดย  %s" % Text.god(ruler, scene),
 		"ประชากร  %d คน" % frame.population,
 		"ครอบครัว  %d · บ้าน  %d หลัง" % [frame.families, frame.houses],
 		"อาหารพออีก  %d วัน" % frame.food_days,
@@ -312,6 +373,26 @@ func _show(frame: Dictionary) -> void:
 	_show_economy(frame)
 	god_panel.show_god(frame.god)
 	faith_panel.show_frame(frame)
+	world_panel.show_globe(frame.globe)
+	diplomacy_panel.show_globe(frame.globe)
+	var home := _home()
+	home_button.visible = live and home >= 0 and ruler != scene.you
+	again_button.visible = live and home < 0
+	var asked := 0
+	for offer in frame.globe.offers:
+		if offer.to == scene.you:
+			asked += 1
+	diplomacy_button.text = "การทูต" if asked == 0 else "การทูต (%d)" % asked
+
+
+## The player's largest town, or -1.
+func _home() -> int:
+	var best := -1
+	var regions: Array = scene.globe.regions
+	for i in regions.size():
+		if regions[i].ruler == scene.you and regions[i].population > 0 and (best < 0 or regions[i].population > regions[best].population):
+			best = i
+	return best
 
 
 func _show_economy(frame: Dictionary) -> void:
@@ -330,7 +411,7 @@ func _show_economy(frame: Dictionary) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not hud.visible:
+	if not hud.visible or world_panel.visible:
 		return
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -384,7 +465,7 @@ func _tap(at: Vector2) -> void:
 	if not effects.in_reach(tile):
 		_tell(Text.REFUSALS.out_of_reach)
 		return
-	_wish({"do": "cast", "power": aimed_power, "tile": tile})
+	_wish({"do": "cast", "region": scene.region, "power": aimed_power, "tile": tile})
 	_stop_aiming()
 
 
@@ -421,6 +502,17 @@ func _build_ui() -> void:
 	waiting.add_child(Ui.label("EON", 30))
 	gate_text.custom_minimum_size.x = 520
 	waiting.add_child(gate_text)
+	waiting.add_child(HSeparator.new())
+	waiting.add_child(Ui.label("เข้าร่วมโลกของเพื่อนในวงเครือข่ายเดียวกัน", 17))
+	host_box.placeholder_text = "เช่น 192.168.1.5:7777"
+	code_box.placeholder_text = "รหัสเข้าร่วม"
+	host_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	code_box.custom_minimum_size.x = 140
+	var visit := Ui.row(8)
+	for part in [host_box, code_box, Ui.button("เชื่อมต่อ", _visit)]:
+		visit.add_child(part)
+	waiting.add_child(visit)
+	waiting.add_child(HSeparator.new())
 	waiting.add_child(Ui.button("ดูโลกตัวอย่าง (เล่นไม่ได้)", _watch.bind(SAMPLE)))
 	gate.add_child(Ui.panel(waiting, Control.SIZE_SHRINK_CENTER, Control.SIZE_SHRINK_CENTER))
 
@@ -431,6 +523,7 @@ func _build_ui() -> void:
 	info.add_child(stats)
 	journal = Ui.label("", 14, true)
 	journal.custom_minimum_size.x = 290
+	journal.max_lines_visible = 8
 	var left := Ui.column(8)
 	left.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	left.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -444,13 +537,17 @@ func _build_ui() -> void:
 	right.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	right.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	economy = _economy_panel()
-	for panel: PanelContainer in [god_panel, faith_panel, economy]:
+	panels = [god_panel, faith_panel, economy, diplomacy_panel]
+	for panel: PanelContainer in panels:
 		panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		right.add_child(panel)
 	hud.add_child(right)
 	god_panel.wished.connect(_wish)
 	god_panel.aiming.connect(_aim)
 	faith_panel.wished.connect(_wish)
+	diplomacy_panel.wished.connect(_wish)
+	world_panel.wished.connect(_wish)
+	world_panel.closed.connect(world_panel.hide)
 
 	notice_box = Ui.panel(notice, Control.SIZE_SHRINK_CENTER)
 	notice_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -472,22 +569,41 @@ func _build_ui() -> void:
 		button.toggle_mode = true
 		pace_buttons.append(button)
 		pace_bar.add_child(button)
-	pace_bar.add_child(Ui.button("โลกใหม่", func(): hud.hide(); creator.open(true)))
+	home_button = Ui.button("กลับบ้าน", func(): _wish({"do": "look", "region": _home()}))
+	again_button = Ui.button("เริ่มต้นใหม่ในทวีปนี้", func(): hud.hide(); creator.open("again"))
+	new_button = Ui.button("โลกใหม่", func(): hud.hide(); creator.open("replace"))
+	for button: Button in [home_button, again_button, new_button]:
+		pace_bar.add_child(button)
 	for part: Control in [replay_bar, pace_bar]:
 		part.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		bar.add_child(part)
+	bar.add_child(Ui.button("แผนที่โลก", _toggle_map))
+	diplomacy_button = Ui.button("การทูต", _open.bind(diplomacy_panel))
+	bar.add_child(diplomacy_button)
 	bar.add_child(Ui.button("เทพ", _open.bind(god_panel)))
 	bar.add_child(Ui.button("ศาสนา", _open.bind(faith_panel)))
 	bar.add_child(Ui.button("เศรษฐกิจ", _open.bind(economy)))
 	hud.add_child(Ui.panel(bar, Control.SIZE_FILL, Control.SIZE_SHRINK_END))
+	world_panel.hide()
+	hud.add_child(world_panel)
 	_open(god_panel)
+
+
+func _toggle_map() -> void:
+	_stop_aiming()
+	world_panel.visible = not world_panel.visible
+	if world_panel.visible:
+		world_panel.refresh()
+		world_panel.map.queue_redraw()
 
 
 ## Shows one panel at a time, or none when it is already open.
 func _open(panel: Control) -> void:
-	var opening := not panel.visible or panel == god_panel and faith_panel.visible and economy.visible
-	for other: Control in [god_panel, faith_panel, economy]:
+	var opening := not panel.visible or panels.all(func(other: Control): return other.visible)
+	for other in panels:
 		other.visible = other == panel and opening
+	if diplomacy_panel.visible:
+		diplomacy_panel.refresh()
 
 
 ## Stock and price of every good, how many work in each job, and the family doing

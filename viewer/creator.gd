@@ -1,5 +1,6 @@
 extends MarginContainer
-## The screen where a player makes their god and picks the people to watch over.
+## The screen where a player makes their god and picks the people to watch over:
+## in a new world, in one that others have begun, or again after losing everyone.
 
 signal created(wish: Dictionary)
 signal cancelled
@@ -12,6 +13,12 @@ var name_box := LineEdit.new()
 var epithet_box := LineEdit.new()
 var race_box := OptionButton.new()
 var seed_box := LineEdit.new()
+var others_box := OptionButton.new()
+var mode := "create"
+var god_parts: Array[Control] = [] # hidden when the god already exists
+var world_parts: Array[Control] = [] # only for a new world
+var heading := Ui.label("", 24)
+var start_button: Button
 var picks := {}
 var portrait := Avatar.new()
 var hint := Ui.label("", 15, true)
@@ -37,7 +44,7 @@ func _ready() -> void:
 
 	var form := Ui.column(9)
 	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	form.add_child(Ui.label("สร้างเทพของคุณ", 24))
+	form.add_child(heading)
 	var fields := GridContainer.new()
 	fields.columns = 4
 	fields.add_theme_constant_override("h_separation", 12)
@@ -57,23 +64,31 @@ func _ready() -> void:
 		_field(fields, Text.AVATAR[part][0], box)
 	form.add_child(fields)
 	form.add_child(HSeparator.new())
-	form.add_child(Ui.label("โลกของคุณ", 20))
+	form.add_child(Ui.label("ผู้คนของคุณ", 20))
 	var world_fields := GridContainer.new()
 	world_fields.columns = 4
 	world_fields.add_theme_constant_override("h_separation", 12)
+	world_fields.add_theme_constant_override("v_separation", 9)
 	for race: String in Text.RACES:
 		race_box.add_item(Text.RACES[race])
 	seed_box.placeholder_text = "เว้นว่างเพื่อสุ่ม"
 	seed_box.max_length = 9
 	_field(world_fields, "เผ่าที่ดูแล", race_box)
-	_field(world_fields, "เลขแผนที่", seed_box)
+	_field(world_fields, "เลขแผนที่", seed_box, world_parts)
+	for n in 6:
+		others_box.add_item("ไม่มี" if n == 0 else "%d องค์" % n)
+	others_box.select(2)
+	_field(world_fields, "เทพที่โลกเล่นเอง", others_box, world_parts)
 	form.add_child(world_fields)
 	form.add_child(problem)
 	var buttons := Ui.row(12)
 	cancel_button = Ui.button("กลับไปโลกเดิม", func(): cancelled.emit())
-	buttons.add_child(Ui.button("สุ่มรูปลักษณ์", _shuffle))
+	var shuffle := Ui.button("สุ่มรูปลักษณ์", _shuffle)
+	god_parts.append_array([left, fields, shuffle])
+	buttons.add_child(shuffle)
 	buttons.add_child(cancel_button)
-	buttons.add_child(Ui.button("เริ่มสร้างโลก", _create))
+	start_button = Ui.button("", _create)
+	buttons.add_child(start_button)
 	form.add_child(buttons)
 	form.add_child(warning)
 	page.add_child(form)
@@ -81,17 +96,32 @@ func _ready() -> void:
 	_refresh()
 
 
-func open(replacing: bool) -> void:
-	cancel_button.visible = replacing
-	warning.visible = replacing
+## Opens for a new world ("create", or "replace" when there is one already), to join
+## one that others made ("join"), or to begin again in it ("again").
+func open(new_mode: String, names: Array = []) -> void:
+	mode = new_mode
+	var making := mode in ["create", "replace"]
+	heading.text = "เริ่มต้นใหม่" if mode == "again" else "สร้างเทพของคุณ"
+	if not names.is_empty():
+		heading.text += "  ·  ในทวีปนี้มี " + ", ".join(names)
+	heading.add_theme_font_size_override("font_size", 24 if names.is_empty() else 18)
+	for part in god_parts:
+		part.visible = mode != "again"
+	for part in world_parts:
+		part.visible = making
+	start_button.text = "เริ่มสร้างโลก" if making else "เข้าสู่ทวีป"
+	cancel_button.visible = mode in ["replace", "again"]
+	warning.visible = mode == "replace"
 	problem.text = ""
 	show()
 
 
-func _field(to: GridContainer, text: String, box: Control) -> void:
-	to.add_child(Ui.label(text, 15))
+func _field(to: GridContainer, text: String, box: Control, group: Array[Control] = []) -> void:
+	var caption := Ui.label(text, 15)
+	to.add_child(caption)
 	box.custom_minimum_size = Vector2(210, 40)
 	to.add_child(box)
+	group.append_array([caption, box])
 
 
 func _avatar() -> Dictionary:
@@ -115,13 +145,14 @@ func _shuffle() -> void:
 
 
 func _create() -> void:
-	if name_box.text.strip_edges() == "":
+	if mode != "again" and name_box.text.strip_edges() == "":
 		problem.text = "ตั้งชื่อเทพก่อน"
 		return
 	if seed_box.text != "" and not (seed_box.text.is_valid_int() and int(seed_box.text) >= 0):
 		problem.text = "เลขแผนที่ต้องเป็นตัวเลข"
 		return
 	created.emit({
-		"do": "create", "avatar": _avatar(), "race": Text.RACES.keys()[race_box.selected],
+		"do": "create" if mode in ["create", "replace"] else "enter",
+		"others": others_box.selected, "avatar": _avatar(), "race": Text.RACES.keys()[race_box.selected],
 		"seed": int(seed_box.text) if seed_box.text != "" else randi() % 1_000_000,
 	})

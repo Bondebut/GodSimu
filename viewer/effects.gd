@@ -8,7 +8,6 @@ const APPEAR := 3.0 # seconds
 
 @onready var world: Node2D = $"../World"
 
-var avatar := {}
 var sites: Array = []
 var raining := false
 var shielded := false
@@ -16,7 +15,7 @@ var aim_radius := 0.0 # milli-tiles, 0 when not aiming
 var aim_tile := -1
 var centre := Vector2i.ZERO
 var reach := 0.0
-var shows: Array[Dictionary] = [] # {tile, power, age}
+var shows: Array[Dictionary] = [] # {tile, power, avatar, age}
 var clock := 0.0
 
 
@@ -30,7 +29,6 @@ func _process(delta: float) -> void:
 
 
 func setup(scene: Dictionary) -> void:
-	avatar = scene.avatar
 	centre = Vector2i(int(scene.centre_x), int(scene.centre_y))
 	reach = scene.reach
 	shows.clear()
@@ -44,8 +42,8 @@ func show_frame(frame: Dictionary) -> void:
 	queue_redraw()
 
 
-func appear(tile: int, power: String) -> void:
-	shows = [{"tile": tile, "power": power, "age": 0.0}]
+func appear(tile: int, power: String, who: Dictionary) -> void:
+	shows = [{"tile": tile, "power": power, "avatar": who, "age": 0.0}]
 
 
 func aim(radius: float) -> void:
@@ -115,7 +113,7 @@ func _draw_show(show: Dictionary) -> void:
 	var at: Vector2 = world.tile_position(int(show.tile))
 	var t: float = show.age / APPEAR
 	var alpha := clampf(minf(show.age / 0.4, (APPEAR - show.age) / 0.8), 0, 1)
-	var color: Color = Color("ff6a4a") if show.power == "wrath" else Avatar.AURA[avatar.element]
+	var color: Color = Color("ff6a4a") if show.power == "wrath" else Avatar.AURA[show.avatar.element]
 	draw_set_transform(at, 0, Vector2(1, 0.5))
 	for k in 3:
 		var ring := fposmod(t * 2 + k / 3.0, 1.0)
@@ -123,4 +121,4 @@ func _draw_show(show: Dictionary) -> void:
 	draw_set_transform(Vector2.ZERO)
 	var scale := 0.9
 	var corner := at - Vector2(Avatar.SIZE.x / 2, Avatar.SIZE.y + 30 + 6 * sin(clock * 2)) * scale
-	Avatar.paint(self, avatar, corner, scale, alpha)
+	Avatar.paint(self, show.avatar, corner, scale, alpha)

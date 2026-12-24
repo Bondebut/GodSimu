@@ -171,6 +171,9 @@ func TestASecondWindowTakesTheSeat(t *testing.T) {
 	first.until("empty")
 	second.say(join("mira"))
 	second.until("empty")
+	if r := first.until("refused"); r.Why != "seat_taken" {
+		t.Errorf("the first window was let go with %q", r.Why)
+	}
 	if first.lines.Scan() {
 		t.Error("the first window still hears the world")
 	}
