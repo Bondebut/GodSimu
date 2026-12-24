@@ -140,10 +140,15 @@ func planProject(w *world.State) {
 		return
 	}
 	s.Project = world.Project{}
+	// A dream sent by the god comes before anything else, once it can be built.
+	if kind := w.Grace.Vision.Kind; kind.Wonder() && len(economy.Lacks(w, kind)) == 0 {
+		s.Project.Kind = kind
+		return
+	}
 	best := int64(0)
 	for k := range economy.Blueprints {
 		kind := world.BuildingKind(k)
-		if kind == world.NoBuilding || !possible(w, kind) {
+		if kind == world.NoBuilding || kind.Wonder() || !possible(w, kind) {
 			continue
 		}
 		if score := urgency(s, kind); score > best {

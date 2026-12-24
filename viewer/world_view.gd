@@ -47,6 +47,19 @@ const CROP := preload("res://art/crop.svg")
 const PINE := preload("res://art/tree.svg")
 const OAK := preload("res://art/tree_round.svg")
 const HOUSE := preload("res://art/house.svg")
+## What each people builds its own way. Whoever is not here builds as humans do.
+const STYLES := {
+	"elf": {"house": preload("res://art/elf/house.svg"), "market": preload("res://art/elf/market.svg"),
+		"town_hall": preload("res://art/elf/town_hall.svg"), "temple": preload("res://art/elf/temple.svg")},
+	"dwarf": {"house": preload("res://art/dwarf/house.svg"), "market": preload("res://art/dwarf/market.svg"),
+		"town_hall": preload("res://art/dwarf/town_hall.svg"), "temple": preload("res://art/dwarf/temple.svg")},
+	"orc": {"house": preload("res://art/orc/house.svg"), "market": preload("res://art/orc/market.svg"),
+		"town_hall": preload("res://art/orc/town_hall.svg"), "temple": preload("res://art/orc/temple.svg")},
+	"lizardfolk": {"house": preload("res://art/lizardfolk/house.svg"), "market": preload("res://art/lizardfolk/market.svg"),
+		"town_hall": preload("res://art/lizardfolk/town_hall.svg"), "temple": preload("res://art/lizardfolk/temple.svg")},
+	"insectoid": {"house": preload("res://art/insectoid/house.svg"), "market": preload("res://art/insectoid/market.svg"),
+		"town_hall": preload("res://art/insectoid/town_hall.svg"), "temple": preload("res://art/insectoid/temple.svg")},
+}
 # In the order of world.BuildingKind.
 const BUILDINGS: Array[Texture2D] = [
 	null, preload("res://art/sawmill.svg"), preload("res://art/quarry.svg"), preload("res://art/granary.svg"),
@@ -55,7 +68,10 @@ const BUILDINGS: Array[Texture2D] = [
 	preload("res://art/temple.svg"), preload("res://art/school.svg"), preload("res://art/harbour.svg"),
 	preload("res://art/vineyard.svg"), preload("res://art/spice_garden.svg"), preload("res://art/fur_lodge.svg"),
 	preload("res://art/works.svg"), preload("res://art/tower.svg"), preload("res://art/monument.svg"),
+	preload("res://art/world_tree.svg"), preload("res://art/lighthouse.svg"), preload("res://art/world_forge.svg"),
+	preload("res://art/great_library.svg"), preload("res://art/sky_garden.svg"), preload("res://art/cathedral.svg"),
 ]
+const WONDERS := 19 # the first of them
 ## The ground that shows around buildings where it is not grass.
 const BARE := {DESERT: "desert", TUNDRA: "tundra"}
 const BUILDING_LOOK := 10000
@@ -71,6 +87,7 @@ var month := 0
 var drought := false
 var centre := 0
 var zone := "temperate"
+var style := {} # of STYLES, for the people who live here
 
 var across := 0 # chunks
 var grounds: Array[Node2D] = []
@@ -90,6 +107,8 @@ func _pack() -> void:
 	var pictures: Array[Texture2D] = [SNOW, CROP, PINE, OAK, HOUSE, PEAK]
 	pictures.append_array(TILES.values())
 	pictures.append_array(BUILDINGS.slice(1))
+	for own: Dictionary in STYLES.values():
+		pictures.append_array(own.values())
 	var at := Vector2i(2, 2)
 	var row := 0
 	for picture in pictures:
@@ -113,6 +132,7 @@ func setup(replay: Dictionary) -> void:
 	height = int(replay.height)
 	biomes = replay.biomes
 	zone = Text.zone(int(replay.region), replay)
+	style = STYLES.get(replay.race, {})
 	centre = int(replay.centre_y) * width + int(replay.centre_x)
 	looks.resize(width * height)
 	looks.fill(0)
@@ -185,7 +205,7 @@ func _process(_delta: float) -> void:
 func _chunk_rect(i: int) -> Rect2:
 	var corner := Vector2(i % across, i / across) * CHUNK
 	var top := Vector2(corner.x - corner.y, corner.x + corner.y) * HALF
-	return Rect2(top - Vector2(CHUNK * HALF.x + 32, 64), Vector2(CHUNK * HALF.x * 2 + 64, CHUNK * HALF.y * 2 + 96))
+	return Rect2(top - Vector2(CHUNK * HALF.x + 32, 110), Vector2(CHUNK * HALF.x * 2 + 64, CHUNK * HALF.y * 2 + 142))
 
 
 func _tiles_of(chunk: int) -> PackedInt32Array:
@@ -277,7 +297,11 @@ func _draw_thing(on: Node2D, i: int) -> void:
 	var at := tile_position(i)
 	var look := looks[i]
 	if look >= BUILDING_LOOK:
-		_paint(on, BUILDINGS[look / BUILDING_LOOK], Rect2(at - Vector2(31, 42), Vector2(62, 60)))
+		var kind := look / BUILDING_LOOK
+		if kind >= WONDERS:
+			_put(on, BUILDINGS[kind], at - Vector2(48, 92))
+		else:
+			_paint(on, style.get(Text.BUILDING_BY_NUMBER[kind], BUILDINGS[kind]), Rect2(at - Vector2(31, 42), Vector2(62, 60)))
 		return
 	if look >= 100:
 		var houses := look / 100
@@ -285,7 +309,7 @@ func _draw_thing(on: Node2D, i: int) -> void:
 			# Two rows of five, back to front.
 			var spot := Vector2(n % 5 - 2, n / 5 * 1.0 - 0.5)
 			var offset := Vector2((spot.x - spot.y * 2) * 9.6, (spot.x + spot.y * 2) * 4.8)
-			_paint(on, HOUSE, Rect2(at + offset - Vector2(8, 13), Vector2(16, 17.5)))
+			_paint(on, style.get("house", HOUSE), Rect2(at + offset - Vector2(8, 13), Vector2(16, 17.5)))
 		return
 	if int(biomes[i]) == MOUNTAIN:
 		_put(on, PEAK, at - Vector2(33, 42))

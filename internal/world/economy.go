@@ -136,12 +136,20 @@ const (
 	Works
 	Tower
 	Monument
+	// The wonders of the world come last. Each can stand in one place only.
+	WorldTree
+	Lighthouse
+	WorldForge
+	GreatLibrary
+	SkyGarden
+	Cathedral
 	BuildingCount
 )
 
 func (k BuildingKind) String() string {
 	return [...]string{"none", "sawmill", "quarry", "granary", "market", "mine", "kiln", "smelter", "smithy", "town_hall", "temple",
-		"school", "harbour", "vineyard", "spice_garden", "fur_lodge", "works", "tower", "monument"}[k]
+		"school", "harbour", "vineyard", "spice_garden", "fur_lodge", "works", "tower", "monument",
+		"world_tree", "lighthouse", "world_forge", "great_library", "sky_garden", "cathedral"}[k]
 }
 
 type Building struct {

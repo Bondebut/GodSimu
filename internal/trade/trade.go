@@ -32,6 +32,8 @@ const (
 	ShipLoad     = 2
 	ShipCarriage = 60
 	ShipTiles    = 24
+	// Lit is how much more ships carry to and from the lighthouse, per thousand.
+	Lit = 500
 
 	// Spare is the days of food past the next harvest that a town keeps for
 	// itself.
@@ -191,6 +193,7 @@ func send(g *world.Globe) {
 		carry[i] = carry[i] * w.Settlement.Talent(world.Merchant) / world.One
 		if w.Settlement.Has(world.Harbour) > 0 {
 			carry[i] *= ShipLoad
+			carry[i] += carry[i] * Lit * w.Settlement.Strength(world.Lighthouse) / world.One / world.One
 		}
 		if g.Day() < w.Settlement.Politics.Boycott {
 			carry[i] = 0

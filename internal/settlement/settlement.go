@@ -74,6 +74,8 @@ const (
 	// it keeps out, per thousand.
 	TowerYield  = 100
 	TowerWarmth = 250
+	// GardenYield is the extra crop below the sky garden, per thousand.
+	GardenYield = 120
 
 	// KeepStanding is the wood woodcutters leave on a tile.
 	KeepStanding = 400 * world.One
@@ -264,7 +266,7 @@ func ripen(w *world.State) {
 	if w.Settlement.Knows(world.Rotation) {
 		use = RotatedUse
 	}
-	magic := world.One + TowerYield*w.Settlement.Strength(world.Tower)/world.One
+	magic := world.One + (TowerYield*w.Settlement.Strength(world.Tower)+GardenYield*w.Settlement.Strength(world.SkyGarden))/world.One
 	growth := f.Growth / (2 * world.DaysPerSeason)
 	care := UntendedYield + (world.One-UntendedYield)*f.TendDone/f.TendNeed
 	tools := world.One + ToolYield*w.Settlement.ToolCover()/world.One // iron ploughs cut deeper

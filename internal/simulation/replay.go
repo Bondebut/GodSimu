@@ -13,7 +13,7 @@ import (
 
 // ViewerVersion changes whenever the viewer has to change to read a Scene or a
 // Frame.
-const ViewerVersion = 6
+const ViewerVersion = 7
 
 // Scene is what stays the same for as long as one region is watched.
 type Scene struct {
@@ -41,6 +41,7 @@ type Scene struct {
 	Avatar   world.Avatar               `json:"avatar"` // yours
 	Paths    [race.PathCount]string     `json:"paths"`
 	Gifts    [world.PowerCount]GiftView `json:"gifts"`
+	Wonders  []WonderView               `json:"wonders"`
 }
 
 // GiftView describes one divine power to the viewer, in whole units.
@@ -71,7 +72,7 @@ func NewScene(g *world.Globe, god *world.God, region int) Scene {
 		Version: ViewerVersion, Region: region, Cols: g.Cols, Rows: g.Rows, You: god.ID,
 		Seed: g.Seed, Race: s.Traits().Key, Name: s.Name,
 		Width: w.Width, Height: w.Height, CentreX: s.X, CentreY: s.Y, Reach: world.Reach,
-		DaysYear: world.DaysPerYear, Avatar: god.Avatar, Span: g.Span,
+		DaysYear: world.DaysPerYear, Avatar: god.Avatar, Span: g.Span, Wonders: viewWonders(),
 	}
 	for i := range g.Continents() {
 		scene.Zones = append(scene.Zones, g.Regions[i*g.Span].Zone.String())
@@ -128,6 +129,7 @@ type Frame struct {
 	// Settled is whether anyone lives in the region on screen.
 	Settled bool      `json:"settled"`
 	Globe   GlobeView `json:"globe"`
+	Aims    AimsView  `json:"aims"`
 }
 
 // GodView is the state of the god, in whole units. Lists of powers follow
@@ -357,7 +359,7 @@ func (l *Lens) Frame(g *world.Globe, god *world.God, region int, events []world.
 		Families: int64(len(s.People.Households)), Treasury: s.Market.Treasury / world.One,
 		Traded: s.Market.Traded / world.One, Prices: s.Market.Price, Leading: leading(s),
 		God: viewGod(god, w), Faith: viewFaith(s), Society: viewSociety(w), Path: s.Evolution.Path, Leanings: evolution.Scores(s),
-		Tiles: []int64{}, Settled: w.Settled(), Globe: ViewGlobe(g, god),
+		Tiles: []int64{}, Settled: w.Settled(), Globe: ViewGlobe(g, god), Aims: viewAims(g, god, w),
 	}
 	if s.Project.Kind != world.NoBuilding {
 		f.Building = s.Project.Kind.String()

@@ -9,7 +9,7 @@ const One = 1000
 
 // RulesVersion changes whenever the rules or their numbers change. The same
 // seed only gives the same world under the same rules.
-const RulesVersion = 6
+const RulesVersion = 7
 
 // OldestRules is the oldest save that can go on under today's rules. What the rules
 // since then have added begins at zero there.

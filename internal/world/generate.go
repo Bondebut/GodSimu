@@ -431,9 +431,9 @@ var stewards = [...]struct {
 	{Avatar{Name: "Maelis", Kin: "human", Build: "tall", Symbol: "wave", Element: "water", Temper: "kind"}, race.Human},
 	{Avatar{Name: "Orveth", Kin: "beast", Sex: "neither", Build: "tall", Look: "dusk", Symbol: "flame", Element: "fire", Temper: "stern"}, race.Human},
 	{Avatar{Name: "Ithriel", Kin: "elf", Sex: "male", Look: "dawn", Symbol: "sun", Element: "fire", Temper: "kind"}, race.Elf},
-	{Avatar{Name: "Grashka", Kin: "beast", Build: "sturdy", Look: "bronze", Attire: "armour", Symbol: "flame", Element: "earth", Temper: "stern"}, race.Orc},
-	{Avatar{Name: "Ssathis", Kin: "beast", Sex: "male", Look: "dawn", Symbol: "wave", Element: "water", Temper: "wise"}, race.Lizardfolk},
-	{Avatar{Name: "Kizzara", Kin: "beast", Sex: "neither", Look: "dusk", Attire: "leaves", Symbol: "moon", Element: "nature", Temper: "kind"}, race.Insectoid},
+	{Avatar{Name: "Grashka", Kin: "orc", Build: "sturdy", Look: "bronze", Attire: "armour", Symbol: "flame", Element: "earth", Temper: "stern"}, race.Orc},
+	{Avatar{Name: "Ssathis", Kin: "lizardfolk", Sex: "male", Look: "dawn", Symbol: "wave", Element: "water", Temper: "wise"}, race.Lizardfolk},
+	{Avatar{Name: "Kizzara", Kin: "insectoid", Sex: "neither", Look: "dusk", Attire: "leaves", Symbol: "moon", Element: "nature", Temper: "kind"}, race.Insectoid},
 }
 
 // arrivals is the order they come in, by how many continents there are, so that

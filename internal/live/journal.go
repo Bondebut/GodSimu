@@ -93,6 +93,8 @@ func (l *World) record(p *player, wish Wish, refusal error) {
 		e.With = map[string]any{"region": wish.Region, "bloc": wish.Bloc}
 	case "levy":
 		e.With = map[string]any{"region": wish.Region, "levy": wish.Levy}
+	case "inspire":
+		e.With = map[string]any{"region": wish.Region, "wonder": clip(wish.Wonder, 20)}
 	case "decree":
 		e.With = map[string]any{"region": wish.Region, "zealous": wish.Zealous}
 	case "pace":

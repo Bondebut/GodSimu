@@ -6,6 +6,9 @@ const HAIR := {"dawn": Color("d98e3f"), "dusk": Color("2c2233"), "moonlit": Colo
 const AURA := {"nature": Color("7fd08a"), "water": Color("6cb8f0"), "fire": Color("f58a4b"), "earth": Color("d6b15c")}
 const SHOULDER := {"slender": 25.0, "sturdy": 36.0, "tall": 27.0}
 const SIZE := Vector2(160, 220)
+## The peoples whose skin is not like a human's: the colour, and how much of it shows
+## through each look.
+const HIDE := {"orc": Color("6f9a4e"), "lizardfolk": Color("3f9c8a"), "insectoid": Color("b07a3a")}
 
 var avatar := {}
 
@@ -28,6 +31,8 @@ static func paint(on: CanvasItem, who: Dictionary, at: Vector2, scale: float, al
 	var aura: Color = AURA[who.element]
 	var skin: Color = SKIN[who.look]
 	var hair: Color = HAIR[who.look]
+	if HIDE.has(who.kin):
+		skin = skin.lerp(HIDE[who.kin], 0.75)
 	var female: bool = who.sex == "female"
 	var short: bool = who.kin == "dwarf"
 	var top := 62.0 if short else (38.0 if who.build == "tall" else 48.0)
@@ -41,7 +46,7 @@ static func paint(on: CanvasItem, who: Dictionary, at: Vector2, scale: float, al
 	_symbol(on, who.symbol, Vector2(80, head.y), aura.lightened(0.35), alpha)
 
 	# Long hair falls behind the shoulders.
-	if female or who.kin == "elf":
+	if (female or who.kin == "elf") and not who.kin in ["lizardfolk", "insectoid"]:
 		_shape(on, [Vector2(60, head.y - 6), Vector2(100, head.y - 6), Vector2(106, neck + 44), Vector2(80, neck + 52), Vector2(54, neck + 44)], hair, alpha)
 
 	_attire(on, who.attire, aura, neck, wide, base, alpha)
@@ -54,8 +59,20 @@ static func paint(on: CanvasItem, who: Dictionary, at: Vector2, scale: float, al
 		elif who.kin == "beast":
 			_shape(on, [Vector2(80 + side * 5, head.y - 16), Vector2(80 + side * 25, head.y - 38), Vector2(80 + side * 19, head.y - 6)], hair, alpha)
 			_shape(on, [Vector2(80 + side * 10, head.y - 16), Vector2(80 + side * 21, head.y - 30), Vector2(80 + side * 17, head.y - 9)], skin, alpha)
+		elif who.kin == "orc":
+			_shape(on, [Vector2(80 + side * 17, head.y - 5), Vector2(80 + side * 31, head.y - 7), Vector2(80 + side * 17, head.y + 6)], skin, alpha)
 	_shape(on, [Vector2(73, neck - 8), Vector2(87, neck - 8), Vector2(89, neck + 8), Vector2(71, neck + 8)], skin.darkened(0.12), alpha)
+	if who.kin == "lizardfolk":
+		_lizard(on, head, skin, hair, aura, alpha)
+		on.draw_set_transform(Vector2.ZERO)
+		return
+	if who.kin == "insectoid":
+		_insect(on, head, skin, hair, aura, alpha)
+		on.draw_set_transform(Vector2.ZERO)
+		return
 	on.draw_circle(head, 20, _fade(skin, alpha))
+	if who.kin == "orc": # a heavy jaw
+		_shape(on, [head + Vector2(-19, 3), head + Vector2(19, 3), head + Vector2(15, 20), head + Vector2(6, 25), head + Vector2(-6, 25), head + Vector2(-15, 20)], skin, alpha)
 	_shape(on, _arc(head + Vector2(0, -2), 21.5, PI, TAU) + [head + Vector2(14, -8), head + Vector2(-6, -12), head + Vector2(-17, -2)], hair, alpha)
 	if short and who.sex != "female":
 		_shape(on, [head + Vector2(-19, 5), head + Vector2(-8, 9), head + Vector2(8, 9), head + Vector2(19, 5), head + Vector2(13, 36), head + Vector2(0, 50), head + Vector2(-13, 36)], hair, alpha)
@@ -64,7 +81,43 @@ static func paint(on: CanvasItem, who: Dictionary, at: Vector2, scale: float, al
 		on.draw_circle(head + Vector2(side * 7.5 + 0.8, 1.2), 0.9, _fade(aura.lightened(0.6), alpha))
 	var mouth := {"kind": 3.0, "stern": -2.0, "wise": 0.5}[who.temper] as float
 	on.draw_polyline([head + Vector2(-5, 10), head + Vector2(0, 10 + mouth), head + Vector2(5, 10)], _fade(Color("7a3b3b"), alpha), 1.6, true)
+	if who.kin == "orc":
+		for side: float in [-1.0, 1.0]:
+			_shape(on, [head + Vector2(side * 7, 15), head + Vector2(side * 12, 14), head + Vector2(side * 11.5, 7)], Color("f4ecd2"), alpha)
 	on.draw_set_transform(Vector2.ZERO)
+
+
+## A long snout, slit eyes, and a crest where others have hair.
+static func _lizard(on: CanvasItem, head: Vector2, skin: Color, crest: Color, aura: Color, alpha: float) -> void:
+	for i in 5:
+		var way := Vector2.from_angle(PI * 1.5 + (i - 2) * 0.42)
+		var side := way.orthogonal() * 6
+		_shape(on, [head + way * 14 - side, head + way * (36 - absi(i - 2) * 4), head + way * 14 + side], crest, alpha)
+	on.draw_circle(head + Vector2(0, -2), 19, _fade(skin, alpha))
+	_shape(on, [head + Vector2(-16, 0), head + Vector2(16, 0), head + Vector2(11, 20), head + Vector2(5, 25), head + Vector2(-5, 25), head + Vector2(-11, 20)], skin.lightened(0.12), alpha)
+	for side: float in [-1.0, 1.0]:
+		on.draw_circle(head + Vector2(side * 10, -4), 5, _fade(aura.lightened(0.55), alpha))
+		on.draw_line(head + Vector2(side * 10, -8), head + Vector2(side * 10, 0), _fade(Color("1d2030"), alpha), 2.2, true)
+		on.draw_circle(head + Vector2(side * 3, 15), 1.1, _fade(skin.darkened(0.5), alpha))
+		for row in 2:
+			on.draw_circle(head + Vector2(side * (14 - row * 3), 7 + row * 5), 1.6, _fade(skin.darkened(0.2), alpha))
+	on.draw_polyline([head + Vector2(-9, 19), head + Vector2(0, 21.5), head + Vector2(9, 19)], _fade(skin.darkened(0.5), alpha), 1.4, true)
+
+
+## Large eyes of many facets, feelers, and jaws that open sideways.
+static func _insect(on: CanvasItem, head: Vector2, skin: Color, shell: Color, aura: Color, alpha: float) -> void:
+	for side: float in [-1.0, 1.0]:
+		on.draw_polyline([head + Vector2(side * 6, -15), head + Vector2(side * 14, -32), head + Vector2(side * 28, -38)], _fade(shell, alpha), 2.6, true)
+		on.draw_circle(head + Vector2(side * 28, -38), 3.2, _fade(aura.lightened(0.3), alpha))
+		on.draw_polyline([head + Vector2(side * 8, 14), head + Vector2(side * 11, 22), head + Vector2(side * 3, 27)], _fade(shell, alpha), 3.4, true)
+	_shape(on, [head + Vector2(-17, -12), head + Vector2(0, -20), head + Vector2(17, -12), head + Vector2(15, 6), head + Vector2(6, 21), head + Vector2(-6, 21), head + Vector2(-15, 6)], skin, alpha)
+	_shape(on, [head + Vector2(-9, -16), head + Vector2(0, -20), head + Vector2(9, -16), head + Vector2(0, 0)], shell, alpha)
+	for side: float in [-1.0, 1.0]:
+		var eye := head + Vector2(side * 12, -1)
+		on.draw_circle(eye, 8.5, _fade(Color("221a2c"), alpha))
+		for i in 6:
+			on.draw_circle(eye + Vector2.from_angle(i * TAU / 6) * 4.6, 1.6, _fade(aura.lightened(0.25), alpha))
+		on.draw_circle(eye, 1.8, _fade(aura.lightened(0.5), alpha))
 
 
 static func _attire(on: CanvasItem, kind: String, aura: Color, neck: float, wide: float, base: float, alpha: float) -> void:

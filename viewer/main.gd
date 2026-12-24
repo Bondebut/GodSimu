@@ -16,14 +16,21 @@ const WorldPanel := preload("res://world_panel.gd")
 const Settings := preload("res://settings.gd")
 const Dialog := preload("res://dialog.gd")
 const DiplomacyPanel := preload("res://diplomacy_panel.gd")
+const AimsPanel := preload("res://aims_panel.gd")
+const Coach := preload("res://coach.gd")
+const Sound := preload("res://sound.gd")
 
 const SAMPLE := "res://sample_replay.json"
-const VERSION := 6
+const VERSION := 7
 const SPEEDS: Array[float] = [2, 6, 15] # months per second
 const PACES := [[0, "หยุด"], [-1, "เวลาจริง"], [1, "1 วัน/วิ"], [5, "5 วัน/วิ"], [30, "1 เดือน/วิ"]]
 const LOG_LINES := 6
 const TAP := 10.0 # pixels a finger may slip and still tap
 const COMPACT := 600.0 # below this height there is room for one thing at a time
+const ROOMY := 1200.0 # from this width there is room between the two sides
+const FIRST_POWER := 1 # the power the lesson uses, by number: growth
+const DRAG := 80.0 # pixels that count as having moved the map
+const CHEER := 5.0 # seconds
 const FINGER := 1500 # how close in milli-tiles a second tap has to be to mean the first
 
 @onready var world: Node2D = $World
@@ -77,10 +84,26 @@ var faith_panel := FaithPanel.new()
 var society_panel := SocietyPanel.new()
 var world_panel := WorldPanel.new()
 var diplomacy_panel := DiplomacyPanel.new()
+var aims_panel := AimsPanel.new()
+var coach := Coach.new()
+var sound := Sound.new()
+var did := {} # what the player has done since the current step of the lesson began
+var tracker: PanelContainer # the next goals, always on screen
+var tracked: Array[Ui.Meter] = []
+var top := Ui.column(8) # in the middle, where there is room
+var left := Ui.column(8)
+var banner: PanelContainer
+var cheer := Ui.label("", 22)
+var cheer_more := Ui.label("", 15)
+var cheers: Array = [] # still to be shown: a heading and a line below
+var cheering := 0.0
 var panels: Array[Control] = [] # on the right, one at a time
 var home_button: Button
 var again_button: Button
 var diplomacy_button: Button
+var god_button: Button
+var faith_button: Button
+var society_button: Button
 var goods: GridContainer
 var jobs: GridContainer
 var family: Label
@@ -105,6 +128,7 @@ var pace_buttons: Array[Button] = []
 
 func _ready() -> void:
 	get_window().title = "EON"
+	add_child(sound)
 	if OS.has_feature("mobile"):
 		OS.low_processor_usage_mode = true # draw only what changed, to spare the battery
 	_build_ui()
@@ -139,6 +163,7 @@ func _ready() -> void:
 ## Waits for the server. The link keeps trying by itself.
 func _knock() -> void:
 	live = false
+	sound.hush()
 	hud.hide()
 	creator.hide()
 	if link.host == "127.0.0.1":
@@ -206,15 +231,16 @@ func _receive(message: Dictionary) -> void:
 			creator.hide()
 			_enter(message.scene)
 			_show_pace(int(message.pace))
-			_show_live(message.frame)
+			_show_live(message.frame, false)
 			if message.has("since"):
 				_report(message.since, message.frame.get("events", []))
-			elif not Settings.read("guided", false):
-				_guide()
+			if not Settings.read("guided", false) and not coach.teaching():
+				_teach()
 		"frame":
 			_show_pace(int(message.pace))
 			_show_live(message.frame)
 		"done":
+			did[message.do] = true
 			if message.do == "feedback":
 				_tell("เก็บความเห็นไว้แล้ว ขอบคุณ")
 		"refused":
@@ -226,25 +252,41 @@ func _receive(message: Dictionary) -> void:
 			elif creator.visible:
 				creator.problem.text = why
 			else:
+				sound.play("refused")
 				_tell(why)
 
 
-func _show_live(frame: Dictionary) -> void:
+## News that is fresh is also seen and heard. What came while the player was away
+## is only told.
+func _show_live(frame: Dictionary, fresh := true) -> void:
 	world.apply(frame.tiles)
 	scene.globe = frame.globe
 	for event in frame.get("events", []):
 		chronicle.insert(0, _dated(event))
-		_marvel(event)
+		if fresh:
+			_marvel(event)
 	chronicle.resize(mini(chronicle.size(), LOG_LINES))
 	journal.text = "\n".join(chronicle)
 	_show(frame)
 
 
-## Lets a god appear where they have just worked a miracle on screen.
+## Lets a god appear where they have just worked a miracle on screen, cheers for
+## what has been reached, and lets the news be heard.
 func _marvel(event: Dictionary) -> void:
+	sound.hear(event, int(scene.region))
+	var p: Dictionary = event.get("payload", {})
+	match event.event_type:
+		"DEED":
+			_cheer("สำเร็จ: %s" % Text.DEEDS.values()[int(p.deed)][0], "ได้ศรัทธา %s" % Text.number(p.faith))
+		"FEAT":
+			_cheer("ทั้งโลกทำสำเร็จ: %s" % Text.FEATS.values()[int(p.feat)][0], "เทพทุกองค์ได้ศรัทธา %s" % Text.number(p.faith))
+		"WONDER_DONE":
+			_cheer("%sสร้างเสร็จแล้ว" % Text.BUILDINGS[Text.BUILDING_BY_NUMBER[int(p.building)]], "ที่ %s มีแห่งเดียวในโลก" % Text.town(p.region, scene))
 	if event.event_type == "MIRACLE" and event.region == scene.region:
 		var who: Dictionary = scene.globe.gods[int(event.payload.god) - 1].avatar
-		effects.appear(int(event.payload.tile), Text.POWER_BY_NUMBER[int(event.payload.power)], who)
+		var power: String = Text.POWER_BY_NUMBER[int(event.payload.power)]
+		effects.appear(int(event.payload.tile), power, who)
+		sound.play(Sound.MIRACLES[power])
 
 
 func _show_pace(now: int) -> void:
@@ -275,8 +317,96 @@ func _report(since: Dictionary, events: Array) -> void:
 	dialog.open("ระหว่างที่คุณไม่อยู่ โลกผ่านไป %s" % Text.span(since.days), "\n".join(lines), [["ดูโลกของฉัน", func(): pass]])
 
 
+func _cheer(heading: String, more: String) -> void:
+	cheers.append([heading, more])
+
+
+## Shows one cheer after the other.
+func _show_cheers(delta: float) -> void:
+	cheering -= delta
+	if cheering > 0 or not hud.visible:
+		return
+	banner.visible = not cheers.is_empty()
+	if cheers.is_empty():
+		return
+	cheering = CHEER
+	cheer.text = cheers[0][0]
+	cheer_more.text = cheers[0][1]
+	cheers.pop_front()
+	banner.modulate.a = 0
+	var show := create_tween()
+	show.tween_property(banner, "modulate:a", 1.0, 0.25)
+	show.tween_interval(CHEER - 0.9)
+	show.tween_property(banner, "modulate:a", 0.0, 0.6)
+
+
 func _guide() -> void:
-	dialog.open("วิธีเล่น", Text.GUIDE, [["เริ่มเล่น", func(): Settings.write("guided", true)]])
+	var choices := [["ปิด", func(): pass]]
+	if live:
+		choices.push_front(["เรียนแบบลงมือทำ", _teach])
+	dialog.open("วิธีเล่น", Text.GUIDE, choices)
+
+
+func _teach() -> void:
+	coach.steps = _lesson()
+	coach.start()
+
+
+## The lesson, one thing to do at a time.
+func _lesson() -> Array:
+	var nothing := func(): return null
+	var mobile := OS.has_feature("mobile")
+	var growth: String = Text.POWERS[Text.POWER_BY_NUMBER[FIRST_POWER]][0]
+	return [
+		{"start": func(): did = {}; _close_panels(), "at": nothing, "done": func(): return did.get("pan", 0.0) > DRAG,
+			"say": func(): return "คุณเป็นเทพของเมืองนี้ ชาวบ้านทำงานและตัดสินใจกันเอง คุณคอยช่วยพวกเขา เริ่มจาก%sเพื่อเลื่อนดูรอบเมือง" % ("ใช้นิ้วลากแผนที่" if mobile else "กดเมาส์ค้างบนแผนที่แล้วลาก")},
+		{"at": nothing, "done": func(): return did.has("zoom"),
+			"say": func(): return "%sเพื่อดูใกล้หรือไกล" % ("ถ่างหรือหุบสองนิ้วบนแผนที่" if mobile else "หมุนล้อเมาส์")},
+		{"at": func(): return title.get_parent().get_parent(),
+			"say": func(): return "ตรงนี้คือสภาพของเมือง ดูอาหารให้บ่อยที่สุด ตอนนี้พออีก %d วัน ถ้าต่ำกว่า 100 วันแปลว่าเมืองกำลังจะลำบาก" % last_frame.food_days},
+		{"at": func(): return god_button, "done": func(): return god_panel.visible,
+			"say": func(): return "คุณช่วยเมืองด้วยปาฏิหาริย์ กด \"เทพ\" เพื่อดูพลังของคุณ"},
+		{"at": func(): return god_panel.buttons[FIRST_POWER] if god_panel.visible else god_button, "done": func(): return god_panel.visible and god_panel.chosen == FIRST_POWER,
+			"say": func(): return "เมืองใช้ไม้ทำบ้านและฟืน กด \"%s\" เพื่อช่วยให้ป่าโต" % growth},
+		{"at": func(): return god_panel.use, "done": func(): return aimed_power != "" or did.has("cast"),
+			"say": func(): return "ใต้ปุ่มมีคำอธิบายของพลัง กด \"เลือกพื้นที่บนแผนที่\""},
+		{"start": func(): did.erase("cast"), "at": func(): return null if aimed_power != "" else god_panel.use if god_panel.visible else god_button, "done": func(): return did.has("cast"),
+			"say": func(): return "แตะป่าใกล้เมืองในบริเวณที่สว่าง" if aimed_power != "" else "ยังไม่ได้ใช้ เลือก \"%s\" แล้วกด \"เลือกพื้นที่บนแผนที่\" อีกครั้ง" % growth},
+	] + ([
+		{"start": func(): did.erase("pace"), "at": func(): return pace_toggle if compact and not pace_box.visible else pace_bar, "done": func(): return did.has("pace"),
+			"say": func(): return "คุณคุมเวลาของโลกได้ ลองเปลี่ยนความเร็วดู โลกเดินต่อเองแม้คุณไม่ทำอะไร"},
+	] if host else []) + [
+		{"start": _close_panels, "at": func(): return faith_button, "done": func(): return faith_panel.visible,
+			"say": func(): return "คุณไม่ได้สั่งชาวเมืองโดยตรง แต่ชี้นำสภาได้ว่าควรเน้นเรื่องใด กด \"ศาสนา\" เพื่อดู"},
+		{"start": func(): _close_panels(); pace_box.hide(), "at": func(): return tracker, "done": func(): return aims_panel.visible,
+			"say": func(): return "ไม่รู้จะทำอะไรต่อ ให้ดูเป้าหมายตรงนี้ ทำสำเร็จแล้วได้ศรัทธา กดเพื่อดูทั้งหมด"},
+	]
+
+
+func _learnt() -> void:
+	if not Settings.read("guided", false):
+		_cheer("พร้อมเป็นเทพแล้ว", "เปิดบทเรียนนี้ซ้ำได้ที่ปุ่ม \"เมนู\"")
+	Settings.write("guided", true)
+
+
+## Points out something new the first time the player could make use of it.
+func _advise(frame: Dictionary, asked: int) -> void:
+	var god: Dictionary = frame.god
+	var mine: bool = frame.globe.regions[int(scene.region)].ruler == scene.you
+	if mine and not god.get("prayers", {}).is_empty():
+		var plea: String = god.prayers.keys()[0]
+		coach.suggest("prayer", "ชาวบ้านกำลังอธิษฐาน%s ถ้าช่วยได้ก่อนหมดเวลา คนจะศรัทธาคุณมากขึ้น เปิด \"เทพ\" แล้วใช้พลังที่ตรงกับเรื่องที่ขอ" % Text.PLEAS[plea], func(): return god_panel.prayers if god_panel.visible else god_button, func(): return god_panel.visible and god_panel.chosen >= 0)
+	for i in scene.gifts.size():
+		if not god.known[i] and god.faith >= scene.gifts[i].faith and god.knowledge >= scene.gifts[i].knowledge:
+			coach.suggest("learn", "ศรัทธาของคุณพอเรียนรู้ \"%s\" แล้ว เลือกพลังนี้ในหน้า \"เทพ\"" % Text.POWERS[scene.gifts[i].key][0], func(): return god_panel.buttons[i] if god_panel.visible else god_button, func(): return god_panel.visible and god_panel.chosen == i)
+	if mine and frame.society.unrest >= 300:
+		coach.suggest("unrest", "ผู้คนเริ่มไม่พอใจ เปิด \"บ้านเมือง\" เพื่อดูว่ากลุ่มไหนโกรธ และหนุนกลุ่มนั้นหรือขอให้ลดภาษีได้", func(): return society_button, func(): return society_panel.visible)
+	if asked > 0:
+		coach.suggest("offer", "มีเทพองค์อื่นยื่นข้อเสนอมา เปิด \"การทูต\" เพื่อตอบ", func(): return diplomacy_button, func(): return diplomacy_panel.visible)
+	if mine and not frame.aims.has("work"):
+		for i in scene.wonders.size():
+			if frame.aims.wonders[i].region < 0 and frame.aims.wonders[i].lacks.is_empty() and god.faith >= scene.wonders[i].faith:
+				coach.suggest("wonder", "เมืองนี้พร้อมสร้าง \"%s\" ซึ่งมีได้แห่งเดียวในโลก เปิดเป้าหมายแล้วเลือก \"สิ่งมหัศจรรย์\"" % Text.BUILDINGS[scene.wonders[i].key], func(): return aims_panel.tabs[AimsPanel.WONDERS] if aims_panel.visible else tracker, func(): return aims_panel.visible and aims_panel.shown == AimsPanel.WONDERS)
 
 
 func _menu() -> void:
@@ -285,6 +415,8 @@ func _menu() -> void:
 		["วิธีเล่น", _guide],
 		["ตัวอักษร: %s" % Settings.size_name(), func(): Settings.next_size(); _layout(); _menu()],
 	]
+	for part: String in Sound.PARTS:
+		choices.append([Sound.caption(part), func(): sound.next_level(part); _menu()])
 	if live:
 		choices.append(["ส่งความเห็น", _ask_feedback])
 	if live and host:
@@ -410,6 +542,7 @@ func _cycle_speed() -> void:
 
 
 func _process(delta: float) -> void:
+	_show_cheers(delta)
 	if notice_left > 0:
 		notice_left -= delta
 		notice_box.visible = notice_left > 0
@@ -435,6 +568,8 @@ func _enter(new_scene: Dictionary) -> void:
 	society_panel.setup(scene, live)
 	world_panel.setup(scene, live)
 	diplomacy_panel.setup(scene, live)
+	aims_panel.setup(scene, live)
+	cheers.clear()
 	_stop_aiming()
 	notice_box.hide()
 	replay_bar.visible = not live
@@ -485,7 +620,15 @@ func _show(frame: Dictionary) -> void:
 	stats.text = "\n".join(lines)
 	if compact and not unfolded:
 		title.text += "\n%d คน · อาหาร %d วัน%s" % [frame.population, frame.food_days, " · มีคำอธิษฐาน" if not frame.god.get("prayers", {}).is_empty() else ""]
+	_show_goals(frame)
+	sound.show_frame(frame, month)
 	_show_panels()
+	var standing := {}
+	for i in scene.wonders.size():
+		var region := int(frame.aims.wonders[i].region)
+		if region >= 0:
+			standing[region] = standing.get(region, []) + [Text.BUILDINGS[scene.wonders[i].key]]
+	world_panel.show_wonders(standing)
 	world_panel.show_globe(frame.globe)
 	diplomacy_panel.show_globe(frame.globe)
 	var home := _home()
@@ -496,6 +639,19 @@ func _show(frame: Dictionary) -> void:
 		if offer.to == scene.you:
 			asked += 1
 	diplomacy_button.text = "การทูต" if asked == 0 else "การทูต (%d)" % asked
+	if live:
+		_advise(frame, asked)
+
+
+## Keeps the goals that are nearest in sight.
+func _show_goals(frame: Dictionary) -> void:
+	var next := AimsPanel.next(frame.aims, 1 if compact else tracked.size())
+	for i in tracked.size():
+		tracked[i].visible = i < next.size()
+		if i < next.size():
+			tracked[i].caption.text = Text.DEEDS[next[i].key][0]
+			tracked[i].show_value(next[i].have, next[i].goal, "%s/%s" % [Text.number(next[i].have), Text.number(next[i].goal)])
+	tracker.visible = not coach.teaching() or coach.light.target == tracker
 
 
 ## Brings the open panel up to date. The others wait until they are opened.
@@ -510,6 +666,8 @@ func _show_panels() -> void:
 		society_panel.show_frame(last_frame)
 	if economy.visible:
 		_show_economy(last_frame)
+	if aims_panel.visible:
+		aims_panel.show_frame(last_frame)
 
 
 ## The player's largest town, or -1.
@@ -613,11 +771,13 @@ func _tile_under(at: Vector2) -> int:
 
 
 func _pan(by: Vector2) -> void:
+	did.pan = did.get("pan", 0.0) + by.length()
 	var half: Vector2 = Vector2(world.width, world.height / 2.0) * 32
 	camera.position = (camera.position - by / camera.zoom).clamp(Vector2(-half.x, 0), Vector2(half.x, half.y * 2))
 
 
 func _zoom(by: float) -> void:
+	did.zoom = true
 	camera.zoom = (camera.zoom * by).clampf(0.3, 3.0)
 
 
@@ -663,7 +823,6 @@ func _build_ui() -> void:
 	journal = Ui.label("", 14, true)
 	journal.custom_minimum_size.x = 290
 	journal.max_lines_visible = 8
-	var left := Ui.column(8)
 	var info_box := Ui.panel(info)
 	info_box.mouse_filter = Control.MOUSE_FILTER_PASS
 	info_box.gui_input.connect(_fold)
@@ -681,16 +840,20 @@ func _build_ui() -> void:
 	right_side.size_flags_horizontal = Control.SIZE_SHRINK_END
 	right_side.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	economy = _economy_panel()
-	panels = [god_panel, faith_panel, society_panel, economy, diplomacy_panel]
+	panels = [god_panel, faith_panel, society_panel, economy, diplomacy_panel, aims_panel]
 	for panel: PanelContainer in panels:
 		panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		panel.mouse_filter = Control.MOUSE_FILTER_PASS
 		right.add_child(panel)
 	hud.add_child(right_side)
+	for side: Ui.Fit in [left_side, right_side]:
+		side.mouse_filter = Control.MOUSE_FILTER_STOP # or a tap here would also reach the land behind
+	_build_middle()
 	god_panel.wished.connect(_wish)
 	god_panel.aiming.connect(_aim)
 	faith_panel.wished.connect(_wish)
 	society_panel.wished.connect(_wish)
+	aims_panel.wished.connect(_wish)
 	diplomacy_panel.wished.connect(_wish)
 	world_panel.wished.connect(_wish)
 	world_panel.closed.connect(world_panel.hide)
@@ -709,7 +872,7 @@ func _build_ui() -> void:
 	for part in [play_button, speed_button, slider]:
 		replay_bar.add_child(part)
 	for choice in PACES:
-		var button := Ui.button(choice[1], func(): _wish({"do": "pace", "pace": choice[0]}))
+		var button := Ui.button(choice[1], func(): did.pace = true; _wish({"do": "pace", "pace": choice[0]}))
 		button.toggle_mode = true
 		pace_buttons.append(button)
 		pace_bar.add_child(button)
@@ -728,9 +891,11 @@ func _build_ui() -> void:
 	bar.add_child(Ui.button("แผนที่โลก", _toggle_map))
 	diplomacy_button = Ui.button("การทูต", _open.bind(diplomacy_panel))
 	bar.add_child(diplomacy_button)
-	bar.add_child(Ui.button("เทพ", _open.bind(god_panel)))
-	bar.add_child(Ui.button("ศาสนา", _open.bind(faith_panel)))
-	bar.add_child(Ui.button("บ้านเมือง", _open.bind(society_panel)))
+	god_button = Ui.button("เทพ", _open.bind(god_panel))
+	faith_button = Ui.button("ศาสนา", _open.bind(faith_panel))
+	society_button = Ui.button("บ้านเมือง", _open.bind(society_panel))
+	for button: Button in [god_button, faith_button, society_button]:
+		bar.add_child(button)
 	bar.add_child(Ui.button("เศรษฐกิจ", _open.bind(economy)))
 	bar.add_child(Ui.button("เมนู", _menu))
 	var bottom := Ui.column(6)
@@ -744,6 +909,8 @@ func _build_ui() -> void:
 	hud.add_child(world_panel)
 	for panel in panels:
 		panel.hide()
+	coach.light.theme = theme
+	ui.add_child(coach.light)
 	dialog.theme = theme
 	ui.add_child(dialog)
 
@@ -772,6 +939,17 @@ func _layout() -> void:
 	for part in bar.get_children() + pace_bar.get_children():
 		if part is Button:
 			part.custom_minimum_size.x = 60 if compact else 80
+	var roomy := space.x >= ROOMY and not compact
+	for part: Control in [tracker, coach]:
+		var place_: Control = top if roomy else left
+		if part.get_parent() != place_:
+			part.reparent(place_, false)
+	if roomy:
+		top.move_child(banner, -1)
+	else:
+		left.move_child(coach, 1)
+		left.move_child(tracker, 1)
+	coach.shrink(compact)
 	left_side.limit = room - 84
 	right_side.limit = room - 84
 	left_side.fit()
@@ -828,6 +1006,12 @@ func _toggle_map() -> void:
 		world_panel.map.queue_redraw()
 
 
+func _close_panels() -> void:
+	for panel in panels:
+		if panel.visible:
+			_open(panel)
+
+
 ## Shows one panel at a time, or none when it is already open.
 func _open(panel: Control) -> void:
 	var opening := not panel.visible
@@ -841,6 +1025,53 @@ func _open(panel: Control) -> void:
 	_show_panels()
 	if diplomacy_panel.visible:
 		diplomacy_panel.refresh()
+	if not last_frame.is_empty():
+		_show_goals(last_frame)
+
+
+## The next goals, the lesson and the cheers. Where there is no room in the middle,
+## the first two go to the left side.
+func _build_middle() -> void:
+	var goals := Ui.column(4)
+	for i in 2:
+		tracked.append(Ui.Meter.new("", AimsPanel.GOLD, 190))
+		tracked[i].bar.custom_minimum_size.x = 40
+		tracked[i].value.custom_minimum_size.x = 56
+		goals.add_child(tracked[i])
+	var heading := Ui.label("เป้าหมายต่อไป", 13)
+	heading.modulate = AimsPanel.GOLD
+	goals.add_child(heading)
+	goals.move_child(heading, 0)
+	tracker = Ui.panel(goals)
+	tracker.custom_minimum_size.x = 330
+	tracker.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	tracker.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+			sound.play("tap")
+			_open(aims_panel))
+	coach.custom_minimum_size.x = 330
+	coach.finished.connect(_learnt)
+	var cheer_box := Ui.column(2)
+	for line: Label in [cheer, cheer_more]:
+		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cheer_box.add_child(line)
+	cheer.modulate = AimsPanel.GOLD
+	banner = Ui.panel(cheer_box, Control.SIZE_SHRINK_CENTER)
+	var frame := StyleBoxFlat.new()
+	frame.bg_color = Color(0.13, 0.11, 0.06, 0.95)
+	frame.border_color = AimsPanel.GOLD
+	frame.set_border_width_all(2)
+	frame.set_corner_radius_all(10)
+	frame.set_content_margin_all(16)
+	banner.add_theme_stylebox_override("panel", frame)
+	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	banner.hide()
+	top.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	top.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for part: Control in [tracker, coach, banner]:
+		top.add_child(part)
+	hud.add_child(top)
 
 
 ## Stock and price of every good, how many work in each job, and the family doing

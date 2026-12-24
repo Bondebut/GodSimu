@@ -20,6 +20,9 @@ const (
 	// Welling is how much faster people grasp what prayer and study have to teach
 	// beside a spring of magic, per thousand.
 	Welling = 1000
+	// Collected is how much faster people learn beside the great library, per
+	// thousand.
+	Collected = 600
 	// KingdomArts is how many arts it takes to be called a kingdom.
 	KingdomArts = 3
 )
@@ -96,6 +99,7 @@ func practise(s *world.Settlement) {
 	if s.Council.Policy == world.Learning {
 		pace += Devoted
 	}
+	pace += Collected * s.Strength(world.GreatLibrary) / world.One
 	for k, n := range heads {
 		rate := pace
 		if p := world.Practice(k); s.Spring && (p == world.Praying || p == world.Study) {
