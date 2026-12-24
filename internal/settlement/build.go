@@ -47,10 +47,17 @@ func buildHouse(w *world.State, labour int64) {
 		return
 	}
 	s.HouseWork = 0
+	RaiseHouse(w)
+}
+
+// RaiseHouse stands a finished house on the nearest free ground. It reports
+// whether there was any.
+func RaiseHouse(w *world.State) bool {
+	s := &w.Settlement
 	site, best := -1, int64(0)
 	w.EachInReach(func(i int, t *world.Tile, dist int64) {
 		if t.Biome == world.Water || t.Biome == world.Mountain || t.Field ||
-			t.Building != world.NoBuilding || t.Houses >= housesPerTile {
+			t.Building != world.NoBuilding || t.Sacred || t.Houses >= housesPerTile {
 			return
 		}
 		if site < 0 || dist < best {
@@ -58,13 +65,14 @@ func buildHouse(w *world.State, labour int64) {
 		}
 	})
 	if site < 0 {
-		return
+		return false
 	}
 	t := &w.Tiles[site]
 	keepTimber(s, t.Trees)
 	t.Trees = 0
 	t.Houses++
 	s.Houses++
+	return true
 }
 
 // projectDemand is the work the public project can take now.
@@ -107,21 +115,34 @@ func buildProject(w *world.State, labour int64) {
 		p.Started, p.Tile = true, site
 	}
 	p.Work += labour
-	if p.Work < economy.Blueprints[p.Kind].Work {
-		return
+	if p.Work >= economy.Blueprints[p.Kind].Work {
+		FinishProject(w)
 	}
+}
+
+// FinishProject opens the building that is going up.
+func FinishProject(w *world.State) {
+	s := &w.Settlement
+	p := &s.Project
 	s.Buildings = append(s.Buildings, world.Building{Kind: p.Kind, Tile: p.Tile, Condition: world.One})
 	w.Emit("BUILDING_DONE", map[string]int64{"building": int64(p.Kind)})
 	*p = world.Project{}
 }
 
 // buildingSite is the nearest free tile: rock for quarries and mines, open or
-// wooded ground for the rest.
+// wooded ground for the rest. A temple goes up on holy ground if there is any.
 func buildingSite(w *world.State, kind world.BuildingKind) int {
 	site, best := -1, int64(0)
+	if kind == world.Temple {
+		for _, holy := range w.Settlement.Religion.Sites {
+			if !w.Tiles[holy.Tile].Built() {
+				return holy.Tile
+			}
+		}
+	}
 	onRock := kind == world.Quarry || kind == world.Mine
 	w.EachInReach(func(i int, t *world.Tile, dist int64) {
-		if t.Biome == world.Water || (t.Biome == world.Mountain) != onRock || t.Field || t.Built() {
+		if t.Biome == world.Water || (t.Biome == world.Mountain) != onRock || t.Field || t.Sacred || t.Built() {
 			return
 		}
 		if site < 0 || dist < best {
@@ -132,7 +153,7 @@ func buildingSite(w *world.State, kind world.BuildingKind) int {
 }
 
 // maintain spends each building's monthly upkeep. One that goes without decays,
-// works worse and in the end falls down.
+// works worse and in the end falls down. Nothing decays under a divine shield.
 func maintain(w *world.State) {
 	s := &w.Settlement
 	for i := range s.Buildings {
@@ -146,6 +167,9 @@ func maintain(w *world.State) {
 			s.Stock[timber] -= economy.UpkeepPlanks
 			s.Stock[world.Stone] -= economy.UpkeepStone
 			b.Condition = min(b.Condition+Repaired, world.One)
+			continue
+		}
+		if w.Day() < w.God.ShieldUntil {
 			continue
 		}
 		b.Condition -= Decayed

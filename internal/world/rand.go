@@ -16,6 +16,8 @@ const (
 	StreamMigration
 	StreamPeople
 	StreamMarriage
+	StreamFaith
+	StreamDivine
 )
 
 // NewRand returns the generator for one stream at one tick. It depends only on

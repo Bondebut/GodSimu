@@ -94,6 +94,7 @@ func DayValue(s *world.Settlement) world.Hands {
 		world.Woodcutter: price[world.Wood] * WoodPerDay / world.One,
 		world.Builder:    PublicDay,
 		world.Merchant:   PublicDay,
+		world.Priest:     PublicDay,
 	}
 	for i := range s.Buildings {
 		r := &Recipes[s.Buildings[i].Kind]

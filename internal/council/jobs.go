@@ -47,8 +47,16 @@ func wanted(w *world.State) world.Hands {
 		need[world.Merchant] = s.People.Total() * world.One / economy.PerMerchant
 	}
 
+	// Without a temple only half as many live by the faith.
+	believers := s.People.Believers()
+	slots[world.Priest] = workers
+	need[world.Priest] = believers * world.One / (2 * world.PerPriest)
+	if s.Has(world.Temple) > 0 {
+		need[world.Priest] *= 2
+	}
+
 	value := economy.DayValue(s)
-	order := []world.Job{world.Woodcutter, world.Builder, world.Miner, world.Sawyer, world.Smith, world.Merchant}
+	order := []world.Job{world.Woodcutter, world.Builder, world.Miner, world.Sawyer, world.Smith, world.Merchant, world.Priest}
 	slices.SortStableFunc(order, func(a, b world.Job) int { return cmp.Compare(value[b], value[a]) })
 	var out world.Hands
 	budget := workers * workshopShare[s.Council.Policy] / world.One
@@ -74,9 +82,12 @@ func assign(s *world.Settlement) {
 	open := func(job world.Job) int64 { return s.Council.Wanted[job] - have[job] }
 	value := economy.DayValue(s)
 	// best is the job short of hands whose work is worth most.
-	best := func() world.Job {
+	best := func(n *world.Person) world.Job {
 		pick := world.NoJob
 		for job := world.Farmer; job < world.JobCount; job++ {
+			if job == world.Priest && n.Creed == world.OldWays {
+				continue
+			}
 			if open(job) > 0 && (pick == world.NoJob || value[job] > value[pick]) {
 				pick = job
 			}
@@ -102,7 +113,7 @@ func assign(s *world.Settlement) {
 				}
 			}
 			if job == world.NoJob || open(job) < -s.Council.Wanted[job]/10 {
-				job, skill = best(), 0
+				job, skill = best(n), 0
 			}
 			if job == world.NoJob {
 				job = world.Farmer
@@ -129,9 +140,9 @@ func assign(s *world.Settlement) {
 		if n.Job == world.NoJob || open(n.Job) >= 0 {
 			continue
 		}
-		job := best()
+		job := best(n)
 		if job == world.NoJob {
-			break
+			continue
 		}
 		move(n, job, 0)
 		moves--

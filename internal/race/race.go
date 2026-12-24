@@ -36,6 +36,9 @@ type Race struct {
 
 	Given, Family []string
 
+	// Paths are what this people's civilization can become.
+	Paths [PathCount]Path
+
 	need, ability [MaxAge]int64
 }
 
@@ -46,6 +49,11 @@ var races = [Count]Race{
 		KeepWoods: 600, LikesWoods: 2, LikesRock: 2,
 		Given:  []string{"Alden", "Bram", "Cora", "Dara", "Edwin", "Freya", "Greta", "Hugh", "Isla", "Joss", "Kendra", "Leof", "Mara", "Nell", "Osric", "Petra", "Rowan", "Sela", "Tobin", "Willa"},
 		Family: []string{"Ashford", "Barley", "Cartwright", "Dunmore", "Eastwell", "Fielding", "Granger", "Hollis", "Kettering", "Langley", "Marsh", "Norwood", "Oakes", "Pryce", "Redfern", "Stroud", "Thorne", "Underhill", "Weaver", "Yarrow"},
+		Paths: [PathCount]Path{
+			{Key: "imperial", Habits: [3]Habit{Size, Unity, Learning}, Farm: 50, Build: 150, Mine: 50},
+			{Key: "merchant", Habits: [3]Habit{Trading, Plenty, Workshops}, Craft: 80, Trade: 250},
+			{Key: "arcane", Habits: [3]Habit{Devotion, Wonder, Learning}, Craft: 50, Faith: 250},
+		},
 	},
 	Elf: {
 		Key: "elf", Adult: 22, Elder: 142, Births: 850,
@@ -53,6 +61,11 @@ var races = [Count]Race{
 		KeepWoods: 750, LikesWoods: 5, LikesRock: 1,
 		Given:  []string{"Aelin", "Belas", "Caelir", "Daeris", "Elion", "Faelar", "Galan", "Haldis", "Ilyra", "Keleth", "Liriel", "Maeve", "Naelis", "Orin", "Phaera", "Rilien", "Saelis", "Thalia", "Vaeril", "Ylva"},
 		Family: []string{"Amberleaf", "Brightwater", "Dawnwhisper", "Evenglade", "Fernsong", "Greenbough", "Highbranch", "Larkspur", "Moonbrook", "Nightbloom", "Rainwillow", "Silverbark", "Starfall", "Sunmeadow", "Swiftbrook", "Thistledown", "Whitebirch", "Windrider"},
+		Paths: [PathCount]Path{
+			{Key: "high", Habits: [3]Habit{Devotion, Learning, Unity}, Craft: 120, Faith: 150},
+			{Key: "guardian", Habits: [3]Habit{Wildness, Wonder, Plenty}, Forage: 200, Wood: 100},
+			{Key: "ancient", Habits: [3]Habit{Lineage, Learning, Plenty}, Farm: 80, Build: 80, Craft: 80},
+		},
 	},
 	Dwarf: {
 		Key: "dwarf", Adult: 18, Elder: 108, Births: 850,
@@ -60,6 +73,11 @@ var races = [Count]Race{
 		KeepWoods: 500, LikesWoods: 2, LikesRock: 6,
 		Given:  []string{"Adrik", "Bruni", "Dagna", "Dorin", "Eitri", "Frida", "Gunnar", "Hilda", "Ivar", "Kelda", "Magni", "Nora", "Orsik", "Ragna", "Sigrun", "Thora", "Torbin", "Ulf", "Vigdis", "Yngrid"},
 		Family: []string{"Anvilborn", "Blackdelve", "Coalbeard", "Deepforge", "Emberhand", "Flintheart", "Goldvein", "Hammerfell", "Ironfoot", "Kegstone", "Longpick", "Orebreaker", "Rockhelm", "Steelbrow", "Stonebrace", "Underpeak"},
+		Paths: [PathCount]Path{
+			{Key: "deep", Habits: [3]Habit{Mining, Lineage, Unity}, Mine: 250, Build: 50},
+			{Key: "forge", Habits: [3]Habit{Crafts, Devotion, Wonder}, Craft: 200, Faith: 100},
+			{Key: "mechanist", Habits: [3]Habit{Workshops, Learning, Size}, Farm: 80, Mine: 100, Craft: 100},
+		},
 	},
 }
 

@@ -14,6 +14,8 @@ const (
 	MarryUntil    = 50
 	// AgeGap is the widest difference in human years between bride and groom.
 	AgeGap = 12
+	// Estranged is the tension from which people marry only within their school.
+	Estranged = 500
 )
 
 // weddings pairs off single people. Close kin and housemates do not marry.
@@ -40,7 +42,8 @@ func weddings(w *world.State) {
 		for k, id := range men {
 			groom := p.Person(id)
 			gap := traits.HumanAge(bride.Age) - traits.HumanAge(groom.Age)
-			if gap = max(gap, -gap); gap < closest && groom.Home != bride.Home && !kin(bride, groom) {
+			if gap = max(gap, -gap); gap < closest && groom.Home != bride.Home && !kin(bride, groom) &&
+				(bride.Creed == groom.Creed || s.Religion.Tension < Estranged) {
 				pick, closest = k, gap
 			}
 		}
@@ -104,9 +107,9 @@ func closeEmpty(s *world.Settlement) {
 	})
 }
 
-// bury removes the dead, passes on what they owned and finds a home for the
+// Bury removes the dead, passes on what they owned and finds a home for the
 // orphans.
-func bury(s *world.Settlement, dead map[int64]bool) {
+func Bury(s *world.Settlement, dead map[int64]bool) {
 	p := &s.People
 	// The children of the dead, wherever they live now, are the heirs of a
 	// household that ends with them.

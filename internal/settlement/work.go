@@ -88,6 +88,8 @@ func work(w *world.State) {
 		c.do(world.Merchant, c.free[world.Merchant])
 	}
 
+	c.do(world.Priest, c.free[world.Priest])
+
 	// Everyone left over helps out, but no job takes all hands.
 	cut += c.call(world.NoJob, min(timber, total*400/world.One)-cut)
 	built += c.call(world.NoJob, min(houses+public, total*300/world.One)-built)
