@@ -46,6 +46,7 @@ var Blueprints = [world.BuildingCount]Blueprint{
 	world.Smelter:     {Cost: goods(0, 60, 20), Work: 200 * world.One, Slots: 6, People: 150},
 	world.Smithy:      {Cost: goods(0, 40, 30), Work: 150 * world.One, Slots: 8, People: 150},
 	world.TownHall:    {Cost: goods(0, 120, 120), Work: 500 * world.One, People: 300},
+	world.Temple:      {Cost: goods(0, 60, 60), Work: 300 * world.One, People: 140},
 }
 
 func goods(wood, stone, planks int64) world.Stock {

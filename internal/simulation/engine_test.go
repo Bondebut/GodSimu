@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Bondebut/GodSimu/internal/divine"
 	"github.com/Bondebut/GodSimu/internal/race"
 	"github.com/Bondebut/GodSimu/internal/world"
 )
@@ -18,7 +19,7 @@ func newWorld(t *testing.T, seed uint64) *world.State {
 
 func newWorldOf(t *testing.T, seed uint64, people race.ID) *world.State {
 	t.Helper()
-	w, err := world.New(seed, people)
+	w, err := world.New(seed, people, world.Avatar{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,6 +35,15 @@ func runTicks(t *testing.T, w *world.State, ticks int64) {
 	t.Helper()
 	if err := New().Run(context.Background(), w, ticks); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// tend runs the world with a god who answers prayers by itself.
+func tend(t *testing.T, w *world.State, years int64) {
+	t.Helper()
+	for range years * world.DaysPerYear {
+		divine.Care(w)
+		runTicks(t, w, world.TicksPerDay)
 	}
 }
 
@@ -73,14 +83,23 @@ func TestSameSeedSameWorld(t *testing.T) {
 func TestResumeFromSave(t *testing.T) {
 	t.Parallel()
 	const total = 12 * world.TicksPerYear
+	// A god at work has to resume as exactly as everything else.
+	run := func(w *world.State, ticks int64) {
+		for range ticks {
+			if w.Tick%world.TicksPerDay == 0 {
+				divine.Care(w)
+			}
+			runTicks(t, w, 1)
+		}
+	}
 	whole := newWorld(t, 3)
-	runTicks(t, whole, total)
+	run(whole, total)
 	want := whole.DrainEvents()
 
 	// Stop at awkward moments: mid-day, mid-harvest, at a new year.
 	for _, stop := range []int64{1, 5*world.TicksPerYear + 200*world.TicksPerDay + 3, 9 * world.TicksPerYear} {
 		w := newWorld(t, 3)
-		runTicks(t, w, stop)
+		run(w, stop)
 		got := w.DrainEvents()
 		path := filepath.Join(t.TempDir(), "save.json")
 		if err := w.Save(path); err != nil {
@@ -90,7 +109,7 @@ func TestResumeFromSave(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		runTicks(t, back, total-stop)
+		run(back, total-stop)
 		got = append(got, back.DrainEvents()...)
 		if fingerprint(t, back) != fingerprint(t, whole) {
 			t.Errorf("world resumed at tick %d ended differently", stop)
@@ -123,15 +142,18 @@ func TestLoadRejectsOtherRules(t *testing.T) {
 	}
 }
 
-// TestVillagesEndure is the balance target: left alone for a century, a village
-// of any race grows, builds, meets hard years, and comes through them.
+// TestVillagesEndure is the balance target: for a century, a village of any race
+// grows, builds, meets hard years, and comes through them. It has to hold whether
+// the god sleeps or answers every prayer it can.
 func TestVillagesEndure(t *testing.T) {
 	t.Parallel()
 	for people, seeds := range [race.Count]uint64{race.Human: 12, race.Elf: 6, race.Dwarf: 6} {
 		for seed := uint64(1); seed <= seeds; seed++ {
-			t.Run(fmt.Sprintf("%s-%d", race.Get(race.ID(people)).Key, seed), func(t *testing.T) {
+			// Half the worlds have an attentive god.
+			care := seed%2 == 0
+			t.Run(fmt.Sprintf("%s-%d-care=%v", race.Get(race.ID(people)).Key, seed, care), func(t *testing.T) {
 				t.Parallel()
-				endure(t, newWorldOf(t, seed, race.ID(people)))
+				endure(t, newWorldOf(t, seed, race.ID(people)), care)
 			})
 		}
 	}
@@ -139,19 +161,23 @@ func TestVillagesEndure(t *testing.T) {
 	for people := range race.Count {
 		t.Run(race.Get(people).Key+"-9", func(t *testing.T) {
 			t.Parallel()
-			endure(t, newWorldOf(t, 9, people))
+			endure(t, newWorldOf(t, 9, people), false)
 		})
 	}
 }
 
-func endure(t *testing.T, w *world.State) {
+func endure(t *testing.T, w *world.State, care bool) {
 	s := &w.Settlement
 	p := &s.People
 	start := p.Total()
 	before, hungry, policies := start, 0, 0
 	town := false
 	for year := int64(1); year <= 100; year++ {
-		runYears(t, w, 1)
+		if care {
+			tend(t, w, 1)
+		} else {
+			runYears(t, w, 1)
+		}
 		n := p.Total()
 		if got := start + p.Births - p.Deaths + p.Immigrants - p.Emigrants; got != n {
 			t.Fatalf("year %d: %d people, but the books say %d", year, n, got)
@@ -189,6 +215,12 @@ func endure(t *testing.T, w *world.State) {
 			}
 		}
 		before = n
+	}
+	if s.Evolution.Path == 0 {
+		t.Error("the civilization never became anything")
+	}
+	if w.God.Miracles > 0 != care {
+		t.Errorf("%d miracles", w.God.Miracles)
 	}
 	if hungry == 0 {
 		t.Error("a century without one hungry year")

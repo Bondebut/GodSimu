@@ -173,7 +173,7 @@ func planFields(w *world.State) {
 	var plots []plot
 	var farmland int64
 	w.EachInReach(func(i int, t *world.Tile, dist int64) {
-		if t.Biome != world.Grassland && t.Biome != world.Forest || t.Built() {
+		if t.Biome != world.Grassland && t.Biome != world.Forest || t.Built() || t.Sacred {
 			return
 		}
 		if t.Biome == world.Grassland || t.Cleared {
@@ -359,7 +359,7 @@ func cutWood(w *world.State, labour int64) {
 	haul := labour * economy.WoodPerDay / world.One
 	pick, best, spare := -1, int64(0), int64(0)
 	w.EachInReach(func(i int, t *world.Tile, dist int64) {
-		if t.Biome != world.Forest || t.Trees <= keep {
+		if t.Biome != world.Forest || t.Sacred || t.Trees <= keep {
 			return
 		}
 		has := min(t.Trees-keep, haul)
@@ -416,6 +416,9 @@ func burnFuel(w *world.State) {
 	s := &w.Settlement
 	p := &s.People
 	cold := world.One - world.Ramp(w.Climate.Temperature, 0, 15*world.One)
+	if w.Day() < w.God.HearthUntil {
+		cold /= 3 // the hearths burn without wood
+	}
 	need := p.Total() * (3 + 17*cold/world.One)
 	if need == 0 {
 		return

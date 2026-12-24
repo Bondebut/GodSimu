@@ -14,6 +14,10 @@ const (
 	// How much rain a drought takes away, One being all of a normal year's.
 	DeficitMin = 350
 	DeficitMax = 650
+	// CalledRain is what a miracle adds to the rain while it lasts, and RainDebt
+	// what the sky holds back for a while afterwards.
+	CalledRain = 900
+	RainDebt   = 150
 )
 
 // Mean temperature of each month in milli-degrees, from early spring.
@@ -51,6 +55,12 @@ func (System) Execute(_ context.Context, w *world.State) error {
 	c.Rain = world.One + c.RainAnomaly
 	if c.InDrought {
 		c.Rain -= c.DroughtDeficit
+	}
+	switch god := &w.God; {
+	case day < god.RainUntil:
+		c.Rain += CalledRain
+	case day < god.DryUntil && !c.InDrought:
+		c.Rain -= RainDebt
 	}
 	c.Rain = world.Clamp(c.Rain, 0, 2*world.One)
 

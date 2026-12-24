@@ -1,6 +1,10 @@
 package world
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/Bondebut/GodSimu/internal/race"
+)
 
 // Good is something kept in the village store, in milli-units.
 type Good int
@@ -35,11 +39,12 @@ const (
 	Sawyer
 	Smith
 	Merchant
+	Priest
 	JobCount
 )
 
 func (j Job) String() string {
-	return [...]string{"none", "farmer", "forager", "woodcutter", "builder", "miner", "sawyer", "smith", "merchant"}[j]
+	return [...]string{"none", "farmer", "forager", "woodcutter", "builder", "miner", "sawyer", "smith", "merchant", "priest"}[j]
 }
 
 // Hands is an amount of work for each job, in milli-worker-days.
@@ -60,24 +65,28 @@ const (
 	SkillGain = 20
 )
 
-// Talent is how good this race is at a job, per thousand.
+// Talent is how good this people is at a job, by race and by what their
+// civilization has become, per thousand.
 func (s *Settlement) Talent(j Job) int64 {
-	r := s.Traits()
+	r, way := s.Traits(), s.Way()
+	if way == nil {
+		way = &race.Path{}
+	}
 	switch j {
 	case Farmer:
-		return r.Farm
+		return r.Farm + way.Farm
 	case Forager:
-		return r.Forage
+		return r.Forage + way.Forage
 	case Woodcutter:
-		return r.Wood
+		return r.Wood + way.Wood
 	case Builder:
-		return r.Build
+		return r.Build + way.Build
 	case Miner:
-		return r.Mine
+		return r.Mine + way.Mine
 	case Sawyer, Smith:
-		return r.Craft
+		return r.Craft + way.Craft
 	case Merchant:
-		return r.Trade
+		return r.Trade + way.Trade
 	}
 	return One
 }
@@ -95,11 +104,12 @@ const (
 	Smelter
 	Smithy
 	TownHall
+	Temple
 	BuildingCount
 )
 
 func (k BuildingKind) String() string {
-	return [...]string{"none", "sawmill", "quarry", "granary", "market", "mine", "kiln", "smelter", "smithy", "town_hall"}[k]
+	return [...]string{"none", "sawmill", "quarry", "granary", "market", "mine", "kiln", "smelter", "smithy", "town_hall", "temple"}[k]
 }
 
 type Building struct {

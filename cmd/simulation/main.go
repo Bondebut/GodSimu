@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 
+	"github.com/Bondebut/GodSimu/internal/divine"
 	"github.com/Bondebut/GodSimu/internal/race"
 	"github.com/Bondebut/GodSimu/internal/simulation"
 	"github.com/Bondebut/GodSimu/internal/world"
@@ -32,6 +33,8 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 	years := fs.Int64("years", 50, "world years to run")
 	people := fs.String("race", "human", "who settles a new world: human, elf or dwarf")
 	policy := fs.String("policy", "", "hold the council to one policy: balanced, food or industry; auto lets it choose again")
+	element := fs.String("element", "", "the god of a new world: nature, water, fire or earth")
+	care := fs.Bool("care", false, "let the god answer prayers by itself")
 	load := fs.String("load", "", "continue from this save instead of a new world")
 	save := fs.String("save", "", "write the final world here")
 	events := fs.String("events", "", "write every event here, one JSON object per line")
@@ -49,7 +52,7 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 	} else {
 		var id race.ID
 		if id, err = race.Parse(*people); err == nil {
-			w, err = world.New(*seed, id)
+			w, err = world.New(*seed, id, world.Avatar{Element: *element})
 		}
 	}
 	if err != nil {
@@ -78,13 +81,18 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 
 	engine := simulation.New()
 	fmt.Fprintf(out, "%s, seed %d, %s\n", w.Settlement.Name, w.Seed, w.Settlement.Traits().Key)
-	fmt.Fprintln(out, "year  people  families  born  died  starved   in  out  houses  food(days)  wood  tools  forest%  crafts%  policy    notes")
+	fmt.Fprintln(out, "year  people  families  born  died  starved   in  out  houses  food(days)  wood  tools  forest%  crafts%  faithful%  power  policy    notes")
 	for range *years {
 		before, year := w.Settlement.People, w.Year()
 		var notes string
 		for range world.MonthsPerYear {
-			if err := engine.Run(ctx, w, world.DaysPerMonth*world.TicksPerDay); err != nil {
-				return err
+			for range world.DaysPerMonth {
+				if *care {
+					divine.Care(w)
+				}
+				if err := engine.Run(ctx, w, world.TicksPerDay); err != nil {
+					return err
+				}
 			}
 			drained := w.DrainEvents()
 			for _, e := range drained {
@@ -102,6 +110,14 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 					notes += " +" + world.BuildingKind(e.Payload["building"]).String()
 				case "BUILDING_LOST":
 					notes += " -" + world.BuildingKind(e.Payload["building"]).String()
+				case "MIRACLE":
+					notes += " *" + world.Power(e.Payload["power"]).String()
+				case "SCHISM":
+					notes += " schism:" + world.Tenet(e.Payload["to"]).String()
+				case "STRIFE":
+					notes += " strife"
+				case "CIVILIZATION_EVOLVED":
+					notes += " => " + w.Settlement.Traits().Paths[e.Payload["to"]-1].Key
 				case "TIER_CHANGED":
 					notes += " " + world.Tier(e.Payload["to"]).String()
 				}
@@ -123,11 +139,12 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 			}
 			workers++
 		}
-		fmt.Fprintf(out, "%4d  %6d  %8d  %4d  %4d  %7d  %3d  %3d  %6d  %10d  %4d  %5d  %7d  %7d  %-8s %s\n",
+		fmt.Fprintf(out, "%4d  %6d  %8d  %4d  %4d  %7d  %3d  %3d  %6d  %10d  %4d  %5d  %7d  %7d  %9d  %5d  %-8s %s\n",
 			year, p.Total(), len(p.Households), p.Births-before.Births, p.Deaths-before.Deaths, p.Starved-before.Starved,
 			p.Immigrants-before.Immigrants, p.Emigrants-before.Emigrants, s.Houses,
 			s.Stock[world.Food]/max(s.DailyNeed(), 1), s.Stock[world.Wood]/world.One, s.Stock[world.Tools]/world.One,
-			w.ForestCover(), crafts*100/max(workers, 1), s.Council.Policy, notes)
+			w.ForestCover(), crafts*100/max(workers, 1),
+			p.Believers()*100/max(p.Total(), 1), w.God.Power/world.One, s.Council.Policy, notes)
 	}
 
 	if *save != "" {

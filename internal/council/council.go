@@ -17,6 +17,8 @@ const (
 	// changes its mind, and MinTerm the days it waits unless people go hungry.
 	Margin  = 100
 	MinTerm = 90
+	// CounselWeight is what the god's counsel adds to a policy at full authority.
+	CounselWeight = 700
 
 	// ProtectBelow and ProtectUntil are the forest cover, in percent, at which
 	// the council starts and stops protecting the woods.
@@ -67,6 +69,10 @@ func Utilities(w *world.State) [world.PolicyCount]int64 {
 		// Workshops are no use without wood to burn in them.
 		fuel := s.People.Total() * economy.WinterFuel
 		u[world.Industry] = u[world.Industry] * min(s.Stock[world.Wood]*world.One/fuel, world.One) / world.One
+	}
+	// The god's counsel weighs as much as the faithful have a say.
+	if w.Day() < w.God.CounselUntil {
+		u[w.God.Counsel] += w.God.Authority * CounselWeight / world.One
 	}
 	return u
 }
@@ -154,6 +160,13 @@ func urgency(s *world.Settlement, kind world.BuildingKind) int64 {
 	case world.Mine, world.Kiln, world.Smelter, world.Smithy:
 		if s.Council.Policy == world.Industry {
 			want = want * 3 / 4
+		}
+		if has > 0 {
+			return 0
+		}
+	case world.Temple:
+		if s.People.Believers()*2 < people {
+			return 0
 		}
 		fallthrough
 	default:

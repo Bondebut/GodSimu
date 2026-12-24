@@ -69,7 +69,7 @@ func (System) Execute(_ context.Context, w *world.State) error {
 			}
 		}
 	}
-	deaths(r, s)
+	deaths(r, w)
 	births(r, s)
 	if w.DayOfYear()%world.DaysPerMonth == 0 && w.Tick > 0 {
 		weddings(w)
@@ -79,10 +79,14 @@ func (System) Execute(_ context.Context, w *world.State) error {
 	return nil
 }
 
-func deaths(r *world.Rand, s *world.Settlement) {
+func deaths(r *world.Rand, w *world.State) {
+	s := &w.Settlement
 	p, traits := &s.People, s.Traits()
 	const daily = world.PerBillion / 1000 / world.DaysPerYear
 	want := shortfall(p.Nutrition)*StarvingDeaths*10 + shortfall(p.Warmth)*FreezingDeaths*10
+	if w.God.ShieldUntil > w.Day() {
+		want /= 2
+	}
 	dead := map[int64]bool{}
 	for i := range p.Persons {
 		n := &p.Persons[i]
@@ -106,7 +110,7 @@ func deaths(r *world.Rand, s *world.Settlement) {
 		}
 	}
 	if len(dead) > 0 {
-		bury(s, dead)
+		Bury(s, dead)
 	}
 }
 
@@ -172,7 +176,7 @@ func migrate(w *world.State) {
 	w.Emit("FAMILIES_ARRIVED", map[string]int64{"people": families * 4, "population": p.Total()})
 }
 
-// leave sends hungry families away, with all they own.
+// leave sends some hungry families away.
 func leave(w *world.State, r *world.Rand) {
 	s := &w.Settlement
 	p := &s.People
@@ -183,8 +187,19 @@ func leave(w *world.State, r *world.Rand) {
 		if h.Coins < world.CoinsPerSettler {
 			chance = LeaveRatePoor
 		}
-		if r.Intn(1000) < chance {
-			gone[h.ID] = true
+		gone[h.ID] = r.Intn(1000) < chance
+	}
+	if left := Leave(s, gone); left > 0 {
+		w.Emit("PEOPLE_LEFT", map[string]int64{"people": left, "population": p.Total()})
+	}
+}
+
+// Leave sends the chosen households out of the settlement with all they own, and
+// returns how many people went.
+func Leave(s *world.Settlement, gone map[int64]bool) int64 {
+	p := &s.People
+	for i := range p.Households {
+		if h := &p.Households[i]; gone[h.ID] {
 			s.Market.CoinsOut += h.Coins
 			h.Coins = 0
 		}
@@ -192,10 +207,9 @@ func leave(w *world.State, r *world.Rand) {
 	before := p.Total()
 	p.Remove(func(n *world.Person) bool { return gone[n.Home] })
 	closeEmpty(s)
-	if left := before - p.Total(); left > 0 {
-		p.Emigrants += left
-		w.Emit("PEOPLE_LEFT", map[string]int64{"people": left, "population": p.Total()})
-	}
+	left := before - p.Total()
+	p.Emigrants += left
+	return left
 }
 
 // updateTier promotes on people, food, housing and public buildings together. Demotion waits until

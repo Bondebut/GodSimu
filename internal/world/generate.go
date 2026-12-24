@@ -35,13 +35,18 @@ func noise(r *Rand, cell int) []int64 {
 }
 
 // New builds a world with one young settlement of the given race on the first day
-// of spring.
-func New(seed uint64, people race.ID) (*State, error) {
+// of spring, watched over by a god.
+func New(seed uint64, people race.ID, god Avatar) (*State, error) {
+	if err := god.Complete(); err != nil {
+		return nil, err
+	}
 	// Some landscapes have nowhere to settle; draw again rather than fail.
 	for attempt := range int64(64) {
 		w := &State{Rules: RulesVersion, Seed: seed, Width: MapSize, Height: MapSize}
 		w.shapeLand(NewRand(seed, StreamTerrain, attempt))
 		if x, y, ok := w.bestSite(race.Get(people)); ok {
+			w.God.Avatar = god
+			w.God.Power = FirstPower
 			w.found(x, y, people)
 			return w, nil
 		}
@@ -128,6 +133,9 @@ func (w *State) bestSite(r *race.Race) (bx, by int, ok bool) {
 	}
 	return bx, by, ok
 }
+
+// FirstPower is what a new god can spend before anyone has prayed.
+const FirstPower = 200 * One
 
 // CoinsPerSettler is the purse each newcomer brings, milli-coins.
 const CoinsPerSettler = 20 * One

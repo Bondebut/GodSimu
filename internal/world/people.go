@@ -26,6 +26,12 @@ type Person struct {
 	Spouse int64 `json:"spouse,omitempty"`
 	Job    Job   `json:"job,omitempty"`
 	Skill  int64 `json:"skill,omitempty"` // years in the job, up to MaxSkill
+	// Creed is the school the person follows, and Devotion how deeply, 0 to One.
+	Creed    Tenet `json:"creed,omitempty"`
+	Devotion int64 `json:"devotion,omitempty"`
+	// Piety is an inborn leaning towards belief, One being usual. Zero means the
+	// person has yet to be brought to the faith or the old ways.
+	Piety int64 `json:"piety,omitempty"`
 }
 
 // Household shares a purse and a name.

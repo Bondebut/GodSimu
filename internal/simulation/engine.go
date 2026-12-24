@@ -7,10 +7,13 @@ import (
 
 	"github.com/Bondebut/GodSimu/internal/climate"
 	"github.com/Bondebut/GodSimu/internal/council"
+	"github.com/Bondebut/GodSimu/internal/divine"
 	"github.com/Bondebut/GodSimu/internal/economy"
 	"github.com/Bondebut/GodSimu/internal/ecosystem"
+	"github.com/Bondebut/GodSimu/internal/evolution"
 	"github.com/Bondebut/GodSimu/internal/population"
 	"github.com/Bondebut/GodSimu/internal/race"
+	"github.com/Bondebut/GodSimu/internal/religion"
 	"github.com/Bondebut/GodSimu/internal/settlement"
 	"github.com/Bondebut/GodSimu/internal/world"
 )
@@ -26,8 +29,8 @@ type System interface {
 type Engine struct{ systems []System }
 
 // New returns the engine with every system registered. The order is part of the
-// rules: weather first, then nature, then what people make of it, and last what the
-// council decides from the outcome.
+// rules: weather first, then nature, then what people make of it and believe about
+// it, and last what the council decides from the outcome.
 func New() *Engine {
 	return &Engine{systems: []System{
 		climate.System{},
@@ -35,6 +38,9 @@ func New() *Engine {
 		settlement.System{},
 		population.System{},
 		economy.System{},
+		religion.System{},
+		divine.System{},
+		evolution.System{},
 		council.System{},
 	}}
 }
@@ -87,6 +93,9 @@ func Validate(w *world.State) error {
 			return err
 		}
 	}
+	if g := &w.God; g.Power < 0 || g.Faith < 0 || g.Exhaustion < 0 {
+		return fmt.Errorf("the god is in debt: power %d, faith %d, exhaustion %d", g.Power, g.Faith, g.Exhaustion)
+	}
 	sites := len(s.Buildings)
 	for _, b := range s.Buildings {
 		if w.Tiles[b.Tile].Building != b.Kind {
@@ -111,6 +120,9 @@ func Validate(w *world.State) error {
 		if t.Built() && t.Field || t.Houses > 0 && t.Building != world.NoBuilding {
 			return fmt.Errorf("tile %d is used twice: %+v", i, *t)
 		}
+		if t.Sacred && (t.Field || t.Houses > 0) {
+			return fmt.Errorf("holy ground on tile %d is in use: %+v", i, *t)
+		}
 		houses += t.Houses
 	}
 	if sites != 0 {
@@ -130,6 +142,9 @@ func validatePeople(s *world.Settlement) error {
 	members := map[int64]bool{}
 	for i := range p.Persons {
 		n := &p.Persons[i]
+		if n.Devotion < 0 || n.Devotion > world.One || n.Creed != world.OldWays && s.Religion.Since[n.Creed] == 0 {
+			return fmt.Errorf("person %d follows a faith that is not there: %+v", n.ID, *n)
+		}
 		cohorts[n.Age][n.Sex]++
 		members[n.Home] = true
 		if n.Spouse != 0 {

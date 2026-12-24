@@ -16,7 +16,7 @@ const One = 1000
 
 // RulesVersion changes whenever the rules or their numbers change. A saved world
 // can only be continued under the rules that produced it.
-const RulesVersion = 2
+const RulesVersion = 3
 
 type Biome uint8
 
@@ -38,6 +38,8 @@ type Tile struct {
 	Houses  int64 `json:"h,omitempty"`
 	// Building is the workshop or public building here, if any.
 	Building BuildingKind `json:"w,omitempty"`
+	// Sacred ground is left as it is, except for a temple.
+	Sacred bool `json:"r,omitempty"`
 }
 
 // Built reports whether houses or another building stand on the tile.
@@ -115,6 +117,8 @@ type Settlement struct {
 	Council    Council    `json:"council"`
 	Market     Market     `json:"market"`
 	People     Population `json:"people"`
+	Religion   Religion   `json:"religion"`
+	Evolution  Evolution  `json:"evolution"`
 }
 
 // Event is something worth telling the player about.
@@ -135,6 +139,7 @@ type State struct {
 	Tiles      []Tile     `json:"tiles"`
 	Climate    Climate    `json:"climate"`
 	Settlement Settlement `json:"settlement"`
+	God        God        `json:"god"`
 	NextEvent  int64      `json:"next_event"`
 
 	// Events holds what happened since the caller last drained it. It is an
@@ -207,6 +212,9 @@ func Load(path string) (*State, error) {
 	}
 	if s := &w.Settlement; s.Race < 0 || s.Race >= race.Count {
 		return nil, fmt.Errorf("%s: unknown race %d", path, s.Race)
+	}
+	if err := w.God.Avatar.Complete(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return w, nil
 }

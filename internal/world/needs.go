@@ -26,7 +26,11 @@ func (s *Settlement) Workforce() int64 {
 
 // Labour is the work one person can do at their job in a day, milli-worker-days.
 func (s *Settlement) Labour(n *Person) int64 {
-	return s.Traits().Ability(n.Age) * (One + n.Skill*SkillGain) / One * s.Talent(n.Job) / One
+	work := s.Traits().Ability(n.Age) * (One + n.Skill*SkillGain) / One * s.Talent(n.Job) / One
+	if n.Devotion >= CreedFrom && n.Creed.honours(n.Job) {
+		work = work * (One + CreedGain) / One
+	}
+	return work
 }
 
 // ToolCover is the share of the workers who have a tool, per thousand.
