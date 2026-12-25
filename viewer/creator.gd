@@ -7,7 +7,7 @@ signal cancelled
 
 const Text := preload("res://text.gd")
 const Ui := preload("res://ui.gd")
-const Avatar := preload("res://avatar.gd")
+const Portrait := preload("res://portrait.gd")
 
 ## The most gods the world plays itself, by its size.
 const ROOM := [5, 8, 8]
@@ -25,7 +25,7 @@ var world_parts: Array[Control] = [] # only for a new world
 var heading := Ui.label("", 24)
 var start_button: Button
 var picks := {}
-var portrait := Avatar.new()
+var portrait := Portrait.new()
 var hint := Ui.label("", 15, true)
 var problem := Ui.label("", 15, true)
 var cancel_button: Button

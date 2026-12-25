@@ -26,7 +26,7 @@ import (
 )
 
 // Release names this build to players and in the records it keeps.
-const Release = "0.9.0-early-access"
+const Release = "0.10.0-early-access"
 
 // RealTick is the time a tick takes when the world runs at its own pace: a world
 // year in 7.5 days.

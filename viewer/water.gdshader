@@ -1,0 +1,38 @@
+shader_type spatial;
+render_mode depth_draw_never, shadows_disabled;
+// Rivers and the sea: clear at the bank and dark where it is deep.
+
+uniform sampler2D heights : filter_linear, repeat_disable;
+uniform sampler2D wet : filter_linear, repeat_disable;
+uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
+uniform float across = 160.0;
+uniform float margin = 48.0;
+uniform float level = -0.07;
+
+varying vec2 spot;
+
+void vertex() {
+	spot = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz + 0.5;
+}
+
+void fragment() {
+	vec2 at = (spot + margin) / across;
+	float deep = level - texture(heights, at + 0.5 / vec2(textureSize(heights, 0))).r;
+	if (deep <= 0.0) {
+		discard;
+	}
+	float open = clamp(texture(wet, at).g * 1.5, 0.0, 1.0);
+	vec2 drift = vec2(TIME * 0.022, TIME * 0.03);
+	vec2 big = texture(noise, spot / 6.0 + drift).rb + texture(noise, spot.yx / 4.3 - drift.yx).br - 1.0;
+	vec2 small = texture(noise, spot / 1.7 + drift * 2.6).rb + texture(noise, spot.yx / 1.3 - drift * 2.1).br - 1.0;
+	float far = clamp(length(VERTEX) / 60.0, 0.0, 1.0);
+	vec2 lean = (big * 0.5 + small * 0.4) * mix(0.8, 0.45, far) * mix(0.7, 1.1, open);
+	NORMAL = normalize((VIEW_MATRIX * vec4(lean.x, 1.0, lean.y, 0.0)).xyz);
+	vec3 river = mix(vec3(0.09, 0.14, 0.11), vec3(0.018, 0.085, 0.115), smoothstep(0.0, 0.25, deep));
+	ALBEDO = mix(river, vec3(0.010, 0.060, 0.115), open);
+	float foam = smoothstep(0.05, 0.0, deep + (small.x) * 0.06) * mix(0.18, 0.75, open);
+	ALBEDO = mix(ALBEDO, vec3(0.7), foam);
+	ALPHA = clamp(smoothstep(0.0, 0.16, deep) * 0.93 + foam, 0.0, 0.97);
+	ROUGHNESS = mix(0.09, 0.22, far) + foam * 0.5;
+	SPECULAR = 0.42;
+}
