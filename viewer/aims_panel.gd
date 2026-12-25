@@ -1,4 +1,4 @@
-extends PanelContainer
+extends VBoxContainer
 ## What there is to strive for: the god's own goals, those the whole world shares, and
 ## the wonders of which there can be only one each.
 
@@ -6,15 +6,12 @@ signal wished(wish: Dictionary)
 
 const Text := preload("res://text.gd")
 const Ui := preload("res://ui.gd")
-const PAGES := ["ของฉัน", "ของทั้งโลก", "สิ่งมหัศจรรย์"]
 const GOLD := Color("ffd76a")
 const WONDERS := 2 # the page
 
 var scene := {}
 var live := false
-var shown := 0
-var tabs: Array[Button] = []
-var pages: Array[VBoxContainer] = []
+var pages: Array[VBoxContainer] = [Ui.column(10), Ui.column(10), Ui.column(8)]
 var summary := Ui.label("", 14)
 var deeds: Array[Goal] = []
 var feats: Array[Goal] = []
@@ -58,25 +55,10 @@ class Work extends VBoxContainer:
 
 
 func _ready() -> void:
-	custom_minimum_size.x = 420
-	var box := Ui.column(8)
-	var heading := Ui.row(8)
-	var name_ := Ui.label("เป้าหมาย", 18)
-	name_.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	heading.add_child(name_)
-	heading.add_child(summary)
-	box.add_child(heading)
-	var row := Ui.row(6)
-	for i in PAGES.size():
-		var tab := Ui.button(PAGES[i], turn.bind(i), 40, 14)
-		tab.toggle_mode = true
-		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tabs.append(tab)
-		row.add_child(tab)
-		pages.append(Ui.column(8))
-	box.add_child(row)
+	summary.modulate = Ui.GOLD
+	pages[0].add_child(summary)
 	for page in pages:
-		box.add_child(page)
+		add_child(page)
 	for key: String in Text.DEEDS:
 		deeds.append(Goal.new(Text.DEEDS[key][0]))
 		pages[0].add_child(deeds[-1])
@@ -84,15 +66,12 @@ func _ready() -> void:
 	for key: String in Text.FEATS:
 		feats.append(Goal.new(Text.FEATS[key][0]))
 		pages[1].add_child(feats[-1])
-	add_child(box)
 	turn(0)
 
 
 func turn(page: int) -> void:
-	shown = page
 	for i in pages.size():
 		pages[i].visible = i == page
-		tabs[i].set_pressed_no_signal(i == page)
 
 
 func setup(new_scene: Dictionary, is_live: bool) -> void:
@@ -122,7 +101,7 @@ func show_frame(frame: Dictionary) -> void:
 			deeds[i].show_mark(d.have, d.goal, false, "%s\nรางวัล ศรัทธา %s" % [Text.DEEDS[d.key][1], Text.number(d.faith)])
 	summary.text = "สำเร็จ %d จาก %d" % [done, all]
 	# What is still to be done comes first.
-	var at := 0
+	var at := 1 # below the summary
 	for finished in [false, true]:
 		for i in deeds.size():
 			if (aims.deeds[i].day > 0) == finished:

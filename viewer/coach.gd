@@ -25,6 +25,7 @@ var light := Light.new()
 ## A frame that beats around whatever should be touched.
 class Light extends Control:
 	var target: Control
+	var cover: Control # what may lie over the target
 	var clock := 0.0
 
 	func _init() -> void:
@@ -34,9 +35,12 @@ class Light extends Control:
 
 	func _process(delta: float) -> void:
 		clock += delta
-		visible = is_instance_valid(target) and target.is_visible_in_tree()
+		visible = is_instance_valid(target) and target.is_visible_in_tree() and not _covered()
 		if visible:
 			queue_redraw()
+
+	func _covered() -> bool:
+		return cover.is_visible_in_tree() and not cover.is_ancestor_of(target) and cover.get_global_rect().intersects(target.get_global_rect())
 
 	func _draw() -> void:
 		if not is_instance_valid(target):

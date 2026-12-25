@@ -1,4 +1,4 @@
-extends PanelContainer
+extends HBoxContainer
 ## The map of the world, with what is known about the region picked on it.
 
 signal wished(wish: Dictionary)
@@ -17,41 +17,39 @@ var title := Ui.label("", 21)
 var facts := Ui.label("", 15, true)
 var sways := Ui.column(4)
 var meters: Array[Ui.Meter] = []
+var sways_heading := Ui.section("อิทธิพลของเทพ")
+var trade_heading := Ui.section("ค้าขายในรอบปี")
 var trade := Ui.label("", 14, true)
-var look := Ui.button("ไปดูที่นี่", func(): wished.emit({"do": "look", "region": map.chosen}); closed.emit())
+var look := Ui.button("ไปดูที่นี่", func(): wished.emit({"do": "look", "region": map.chosen}); closed.emit(), 48, 17, "Primary")
 
 
 func _ready() -> void:
-	size_flags_horizontal = Control.SIZE_FILL
-	size_flags_vertical = Control.SIZE_FILL
-	# Nothing may shine through the map.
-	var back: StyleBoxFlat = get_theme_stylebox("panel").duplicate()
-	back.bg_color.a = 1
-	add_theme_stylebox_override("panel", back)
-	var row := Ui.row(18)
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_theme_constant_override("separation", 18)
 	map.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	map.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	map.picked.connect(func(_region: int): refresh())
-	row.add_child(map)
+	add_child(map)
 	var side := Ui.column(10)
 	side.custom_minimum_size.x = 350
 	side.add_child(title)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var news := Ui.column(10)
+	var news := Ui.column(6)
 	news.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(news)
+	var beside := MarginContainer.new() # keeps it away from the bar
+	beside.add_theme_constant_override("margin_right", 10)
+	beside.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	beside.add_child(news)
+	scroll.add_child(beside)
 	side.add_child(scroll)
-	for part in [facts, sways, trade]:
+	var signs := Ui.label("สีพื้น: ผู้ปกครอง · ลายเฉียง: ผู้ที่คนเชื่อฟังจริง\nเส้นประ: กองคาราวาน · จุดแดง: กำลังขาดอาหาร · ดาว: มีสิ่งมหัศจรรย์\nเสาหัก: ซากเมือง (สีจาง: ยังไม่มีใครสำรวจ)\nธง: กองทัพ · วงแดง: เมืองที่ถูกล้อม", 13, true)
+	signs.modulate = Ui.FAINT
+	for part: Control in [facts, sways_heading, sways, trade_heading, trade, Ui.section("สัญลักษณ์บนแผนที่"), signs]:
 		news.add_child(part)
-	news.add_child(Ui.label("สีพื้น: ผู้ปกครอง · ลายเฉียง: ผู้ที่คนเชื่อฟังจริง\nเส้นประ: กองคาราวาน · จุดแดง: กำลังขาดอาหาร · ดาว: มีสิ่งมหัศจรรย์\nเสาหัก: ซากเมือง (สีจาง: ยังไม่มีใครสำรวจ)\nธง: กองทัพ · วงแดง: เมืองที่ถูกล้อม", 13))
-	var buttons := Ui.row(10)
-	buttons.add_child(look)
-	buttons.add_child(Ui.button("ปิดแผนที่", func(): closed.emit()))
-	side.add_child(buttons)
-	row.add_child(side)
-	add_child(row)
+	side.add_child(look)
+	add_child(side)
 
 
 func setup(new_scene: Dictionary, is_live: bool) -> void:
@@ -120,11 +118,13 @@ func refresh() -> void:
 			lines.append("ซาก %s เมืองของ%s ร้างมา %s ปี" % [ruin.name, Text.RACES[ruin.race], Text.number((scene.day - ruin.fell) / scene.days_per_year)] if ruin.known else "มีซากโบราณที่ยังไม่มีใครสำรวจ")
 	facts.text = "\n".join(lines)
 	_show_sways(r.flocks if settled else [])
+	sways_heading.visible = settled
+	trade_heading.visible = settled
 	trade.visible = settled
 	if not r.market:
 		trade.text = "ยังไม่มีตลาด จึงค้าขายกับเมืองอื่นไม่ได้"
 		return
-	trade.text = "ค้าขายในรอบปี\nส่งออก: %s\nนำเข้า: %s\nเดือนล่าสุด รับ %d จ่าย %d เหรียญ" % [_goods(r.sent), _goods(r.got), r.earned, r.spent]
+	trade.text = "ส่งออก: %s\nนำเข้า: %s\nเดือนล่าสุด รับ %d จ่าย %d เหรียญ" % [_goods(r.sent), _goods(r.got), r.earned, r.spent]
 
 
 func _goods(amounts: Array) -> String:
@@ -147,5 +147,5 @@ func _show_sways(flocks: Array) -> void:
 		if i < flocks.size():
 			var f: Dictionary = flocks[i]
 			meters[i].caption.text = Text.god(f.god, scene)
-			meters[i].bar.modulate = Text.god_color(f.god)
+			meters[i].tint(Text.god_color(f.god))
 			meters[i].show_value(f.influence, 1000, "อิทธิพล %d%% คุม %d%%" % [f.influence / 10, f.control / 10])

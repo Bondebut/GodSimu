@@ -2,6 +2,11 @@ extends RefCounted
 ## Small builders shared by every screen.
 
 const BRONZE := Color("a5854c")
+const GOLD := Color("f0c35a")
+const INK := Color("f1eadb")
+const FAINT := Color("bdb3a1") # for what only explains
+const ROSE := Color("f0968c")
+const GREEN := Color("9ed6a0")
 
 
 static func theme() -> Theme:
@@ -10,29 +15,43 @@ static func theme() -> Theme:
 	var theme := Theme.new()
 	theme.default_font = font
 	theme.default_font_size = 17
-	var panel := _box(Color(0.075, 0.073, 0.068, 0.92), 5, 14, Color(BRONZE, 0.7))
-	panel.shadow_color = Color(0, 0, 0, 0.4)
+	var panel := _box(Color(0.075, 0.073, 0.068, 0.93), 8, 14, Color(BRONZE, 0.55))
+	panel.shadow_color = Color(0, 0, 0, 0.35)
 	panel.shadow_size = 8
 	theme.set_stylebox("panel", "PanelContainer", panel)
-	var shades := {
-		"normal": [Color("35312b"), Color(BRONZE, 0.55)], "hover": [Color("464037"), BRONZE],
-		"pressed": [Color("7a5c2c"), BRONZE.lightened(0.4)], "disabled": [Color("24221f"), Color(BRONZE, 0.2)],
-	}
-	for state in shades:
-		for kind in ["Button", "OptionButton"]:
-			var face := _box(shades[state][0], 4, 6, shades[state][1])
-			if state != "pressed": # stands out a little from the panel
-				face.shadow_color = Color(0, 0, 0, 0.35)
-				face.shadow_size = 2
-				face.shadow_offset = Vector2(0, 1)
-			theme.set_stylebox(state, kind, face)
+	_buttons(theme, "Button", Color("35312b"), Color(BRONZE, 0.5), 6, 8)
+	_buttons(theme, "OptionButton", Color("35312b"), Color(BRONZE, 0.5), 6, 8)
+	# The one thing to do next.
+	_buttons(theme, "Primary", Color("8a682f"), GOLD.darkened(0.15), 6, 8)
+	# One of several pages or choices. The one that is chosen is filled.
+	_buttons(theme, "Choice", Color(1, 1, 1, 0.05), Color.TRANSPARENT, 6, 6)
+	theme.set_stylebox("pressed", "Choice", _box(Color("6f5529"), 6, 6, GOLD.darkened(0.15)))
+	# What can be touched without looking like a button.
+	_buttons(theme, "Plain", Color.TRANSPARENT, Color.TRANSPARENT, 6, 4)
+	theme.set_stylebox("pressed", "Plain", _box(Color(1, 1, 1, 0.12), 6, 4))
+	for kind in ["Primary", "Choice", "Plain"]:
+		theme.set_type_variation(kind, "Button")
 	for kind in ["Label", "Button", "OptionButton", "LineEdit"]:
-		theme.set_color("font_color", kind, Color("f1eadb"))
+		theme.set_color("font_color", kind, INK)
 	theme.set_color("font_disabled_color", "Button", Color(1, 1, 1, 0.45))
-	theme.set_stylebox("normal", "LineEdit", _box(Color("1c1a17"), 4, 8, Color(BRONZE, 0.55)))
-	theme.set_stylebox("background", "ProgressBar", _box(Color("2a2824"), 4, 0))
-	theme.set_stylebox("fill", "ProgressBar", _box(Color("5b8fd6"), 4, 0))
+	theme.set_stylebox("normal", "LineEdit", _box(Color("1c1a17"), 6, 8, Color(BRONZE, 0.5)))
+	theme.set_stylebox("background", "ProgressBar", _box(Color(1, 1, 1, 0.1), 4, 0))
+	var line := StyleBoxLine.new()
+	line.color = Color(BRONZE, 0.4)
+	theme.set_stylebox("separator", "HSeparator", line)
+	theme.set_stylebox("scroll", "VScrollBar", _box(Color(1, 1, 1, 0.04), 3, 3))
+	theme.set_stylebox("grabber", "VScrollBar", _box(Color(BRONZE, 0.6), 3, 3))
+	for state in ["grabber_highlight", "grabber_pressed"]:
+		theme.set_stylebox(state, "VScrollBar", _box(BRONZE, 3, 3))
 	return theme
+
+
+static func _buttons(theme: Theme, kind: String, color: Color, edge: Color, corner: int, margin: int) -> void:
+	var bare := color.a == 0
+	theme.set_stylebox("normal", kind, _box(color, corner, margin, edge))
+	theme.set_stylebox("hover", kind, _box(Color(1, 1, 1, 0.08) if bare else color.lightened(0.1), corner, margin, edge))
+	theme.set_stylebox("pressed", kind, _box(Color("7a5c2c"), corner, margin, GOLD.darkened(0.15)))
+	theme.set_stylebox("disabled", kind, _box(Color(color.darkened(0.3), color.a), corner, margin, Color(edge, edge.a * 0.4)))
 
 
 static func _box(color: Color, corner: int, margin: int, edge := Color.TRANSPARENT) -> StyleBoxFlat:
@@ -46,6 +65,36 @@ static func _box(color: Color, corner: int, margin: int, edge := Color.TRANSPARE
 	return box
 
 
+## A picture for a word, by the name of its file.
+static func picture(key: String) -> Texture2D:
+	return load("res://icons/%s.svg" % key)
+
+
+static func icon(key: String, size := 20, color := INK) -> TextureRect:
+	var out := TextureRect.new()
+	out.texture = picture(key)
+	out.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	out.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	out.custom_minimum_size = Vector2(size, size)
+	out.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	out.modulate = color
+	return out
+
+
+## The heading of a group of things that belong together.
+static func section(text: String) -> HBoxContainer:
+	var out := row(10)
+	out.custom_minimum_size.y = 30
+	var name_ := label(text, 15)
+	name_.modulate = GOLD
+	var line := HSeparator.new()
+	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	out.add_child(name_)
+	out.add_child(line)
+	return out
+
+
 static func label(text := "", size := 17, wrap := false) -> Label:
 	var out := Label.new()
 	out.text = text
@@ -56,8 +105,9 @@ static func label(text := "", size := 17, wrap := false) -> Label:
 	return out
 
 
-static func button(text: String, action: Callable, height := 48, size := 17) -> Button:
+static func button(text: String, action: Callable, height := 48, size := 17, kind := "") -> Button:
 	var out := Button.new()
+	out.theme_type_variation = kind
 	out.text = text
 	out.custom_minimum_size = Vector2(88 if height >= 48 else 0, height)
 	out.add_theme_font_size_override("font_size", size)
@@ -118,7 +168,12 @@ class Fit extends ScrollContainer:
 		# height that decides whether there is a bar.
 		vertical_scroll_mode = SCROLL_MODE_RESERVE
 		inside.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		add_child(inside)
+		var beside := MarginContainer.new() # keeps it away from the bar
+		beside.add_theme_constant_override("margin_right", 8)
+		beside.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		beside.mouse_filter = Control.MOUSE_FILTER_PASS
+		beside.add_child(inside)
+		add_child(beside)
 		inside.minimum_size_changed.connect(fit)
 
 	func fit() -> void:
@@ -130,6 +185,7 @@ class Meter extends HBoxContainer:
 	var bar := ProgressBar.new()
 	var caption := Label.new()
 	var value := Label.new()
+	var paint := StyleBoxFlat.new()
 
 	func _init(text: String, color: Color, width := 110) -> void:
 		add_theme_constant_override("separation", 8)
@@ -141,8 +197,9 @@ class Meter extends HBoxContainer:
 		bar.custom_minimum_size = Vector2(60, 10)
 		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		bar.modulate = color.lightened(0.2)
-		bar.add_theme_stylebox_override("fill", _white())
+		paint.set_corner_radius_all(4)
+		bar.add_theme_stylebox_override("fill", paint)
+		tint(color)
 		value.custom_minimum_size.x = 64
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		for part: Control in [caption, bar, value]:
@@ -153,8 +210,5 @@ class Meter extends HBoxContainer:
 		bar.value = now
 		value.text = text
 
-	static func _white() -> StyleBoxFlat:
-		var box := StyleBoxFlat.new()
-		box.bg_color = Color.WHITE
-		box.set_corner_radius_all(4)
-		return box
+	func tint(color: Color) -> void:
+		paint.bg_color = color

@@ -26,15 +26,7 @@ static func write(key: String, value: Variant) -> void:
 		push_warning("cannot keep the settings in %s" % PATH)
 
 
-static func size_name() -> String:
-	return SIZES[_size()][0]
-
-
-static func next_size() -> void:
-	write("size", (_size() + 1) % SIZES.size())
-
-
-static func _size() -> int:
+static func size() -> int:
 	return clampi(int(read("size", 0)), 0, SIZES.size() - 1)
 
 
@@ -46,4 +38,4 @@ static func scale(window: Window) -> float:
 	if OS.has_feature("mobile"):
 		var unit := window.size.y / float(DisplayServer.screen_get_dpi()) * 25.4 / window.content_scale_size.y
 		device = maxf(UNIT / unit, 1.0)
-	return minf(device * SIZES[_size()][1], LARGEST)
+	return minf(device * SIZES[size()][1], LARGEST)
