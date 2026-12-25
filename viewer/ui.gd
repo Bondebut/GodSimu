@@ -1,10 +1,10 @@
 extends RefCounted
 ## Small builders shared by every screen.
 
-const BRONZE := Color("a5854c")
-const GOLD := Color("f0c35a")
-const INK := Color("f1eadb")
-const FAINT := Color("bdb3a1") # for what only explains
+const BRONZE := Color("b9965a")
+const GOLD := Color("ffd36b")
+const INK := Color("fbf6ea")
+const FAINT := Color("b9c1da") # for what only explains
 const ROSE := Color("f0968c")
 const GREEN := Color("9ed6a0")
 
@@ -15,17 +15,17 @@ static func theme() -> Theme:
 	var theme := Theme.new()
 	theme.default_font = font
 	theme.default_font_size = 17
-	var panel := _box(Color(0.075, 0.073, 0.068, 0.93), 8, 14, Color(BRONZE, 0.55))
+	var panel := _box(Color(0.066, 0.086, 0.170, 0.92), 10, 14, Color(BRONZE, 0.95))
 	panel.shadow_color = Color(0, 0, 0, 0.35)
 	panel.shadow_size = 8
 	theme.set_stylebox("panel", "PanelContainer", panel)
-	_buttons(theme, "Button", Color("35312b"), Color(BRONZE, 0.5), 6, 8)
-	_buttons(theme, "OptionButton", Color("35312b"), Color(BRONZE, 0.5), 6, 8)
+	_buttons(theme, "Button", Color("2b3762"), Color(BRONZE, 0.5), 6, 8)
+	_buttons(theme, "OptionButton", Color("2b3762"), Color(BRONZE, 0.5), 6, 8)
 	# The one thing to do next.
-	_buttons(theme, "Primary", Color("8a682f"), GOLD.darkened(0.15), 6, 8)
+	_buttons(theme, "Primary", Color("b57f26"), GOLD.darkened(0.15), 6, 8)
 	# One of several pages or choices. The one that is chosen is filled.
 	_buttons(theme, "Choice", Color(1, 1, 1, 0.05), Color.TRANSPARENT, 6, 6)
-	theme.set_stylebox("pressed", "Choice", _box(Color("6f5529"), 6, 6, GOLD.darkened(0.15)))
+	theme.set_stylebox("pressed", "Choice", _box(Color("9c6f24"), 6, 6, GOLD.darkened(0.15)))
 	# What can be touched without looking like a button.
 	_buttons(theme, "Plain", Color.TRANSPARENT, Color.TRANSPARENT, 6, 4)
 	theme.set_stylebox("pressed", "Plain", _box(Color(1, 1, 1, 0.12), 6, 4))
@@ -34,7 +34,7 @@ static func theme() -> Theme:
 	for kind in ["Label", "Button", "OptionButton", "LineEdit"]:
 		theme.set_color("font_color", kind, INK)
 	theme.set_color("font_disabled_color", "Button", Color(1, 1, 1, 0.45))
-	theme.set_stylebox("normal", "LineEdit", _box(Color("1c1a17"), 6, 8, Color(BRONZE, 0.5)))
+	theme.set_stylebox("normal", "LineEdit", _box(Color("111831"), 6, 8, Color(BRONZE, 0.5)))
 	theme.set_stylebox("background", "ProgressBar", _box(Color(1, 1, 1, 0.1), 4, 0))
 	var line := StyleBoxLine.new()
 	line.color = Color(BRONZE, 0.4)
@@ -50,7 +50,7 @@ static func _buttons(theme: Theme, kind: String, color: Color, edge: Color, corn
 	var bare := color.a == 0
 	theme.set_stylebox("normal", kind, _box(color, corner, margin, edge))
 	theme.set_stylebox("hover", kind, _box(Color(1, 1, 1, 0.08) if bare else color.lightened(0.1), corner, margin, edge))
-	theme.set_stylebox("pressed", kind, _box(Color("7a5c2c"), corner, margin, GOLD.darkened(0.15)))
+	theme.set_stylebox("pressed", kind, _box(Color("9c6f24"), corner, margin, GOLD.darkened(0.15)))
 	theme.set_stylebox("disabled", kind, _box(Color(color.darkened(0.3), color.a), corner, margin, Color(edge, edge.a * 0.4)))
 
 

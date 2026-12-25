@@ -6,10 +6,10 @@ signal picked(region: int)
 
 const Text := preload("res://text.gd")
 const Flag := preload("res://flag.gd")
-const SEA := Color("2c5f82")
+const SEA := Color("3aa5cf")
 const WATER := [0, 4] # river and sea, among the kinds of land
-const LAND: Array[Color] = [SEA, Color("7f8f4c"), Color("3f5c2c"), Color("7d7468"),
-	SEA, Color("c9ad76"), Color("56653a"), Color("b9bdb0"),
+const LAND: Array[Color] = [SEA, Color("a5c966"), Color("5a9a4e"), Color("a9a2ae"),
+	SEA, Color("f0d79a"), Color("7da262"), Color("e6edf4"),
 ]
 const HIGH: Array[float] = [0.0, 0.3, 0.36, 1.0, 0.0, 0.32, 0.27, 0.33]
 const REGION_TILES := 64.0

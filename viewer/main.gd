@@ -1197,7 +1197,7 @@ func _build_middle() -> void:
 	cheer.modulate = AimsPanel.GOLD
 	banner = Ui.panel(cheer_box, Control.SIZE_SHRINK_CENTER)
 	var frame := StyleBoxFlat.new()
-	frame.bg_color = Color(0.13, 0.11, 0.06, 0.95)
+	frame.bg_color = Color(0.10, 0.12, 0.24, 0.95)
 	frame.border_color = AimsPanel.GOLD
 	frame.set_border_width_all(2)
 	frame.set_corner_radius_all(10)
