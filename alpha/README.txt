@@ -1,4 +1,4 @@
-EON 0.12.0-early-access สำหรับทดสอบ
+EON 0.13.0-early-access สำหรับทดสอบ
 
 เล่นคนเดียว
 1. แตกไฟล์ zip ทั้งหมดลงในโฟลเดอร์ที่เขียนไฟล์ได้ เช่น Documents (ไม่ใช่ Program Files)

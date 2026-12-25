@@ -39,6 +39,11 @@ void fragment() {
 	if (tree) {
 		color = needles ? mix(vec3(0.045, 0.200, 0.130), vec3(0.090, 0.270, 0.130), own) : mix(leaf_one.rgb, leaf_two.rgb, own);
 		gone = needles ? 0.0 : leaf_fallen;
+		if (!needles) { // in deep winter bare crowns stand full of rime
+			float rime = smoothstep(0.35, 0.5, snow);
+			gone *= 1.0 - rime;
+			color = mix(color, mix(vec3(0.36, 0.46, 0.66), vec3(0.50, 0.56, 0.70), own), rime);
+		}
 	}
 	if (UV.x < 0.0 && gone > 0.4) {
 		discard;
@@ -47,7 +52,7 @@ void fragment() {
 	ALPHA_SCISSOR_THRESHOLD = 0.42 + gone * 0.22;
 	// Cool and dark inside, warm and light where the sun reaches.
 	float light = open * open;
-	color *= mix(vec3(0.42, 0.72, 0.80), vec3(1.42, 1.30, 0.92), light) * mix(0.66, 1.24, smoothstep(0.25, 0.92, c.r)) * under_clouds(place);
+	color *= mix(vec3(0.34, 0.56, 0.78), vec3(1.46, 1.34, 0.88), light) * mix(0.66, 1.24, smoothstep(0.25, 0.92, c.r)) * under_clouds(place);
 	float white = smoothstep(0.1, 0.8, way.y) * smoothstep(0.05, 0.6, snow) * smoothstep(0.35, 0.7, c.r + (open - 0.7) * 0.6);
 	ALBEDO = mix(color, vec3(0.42, 0.45, 0.50), white * 0.85);
 	NORMAL = normalize((VIEW_MATRIX * vec4(way, 0.0)).xyz); // both sides are lit as the crown is

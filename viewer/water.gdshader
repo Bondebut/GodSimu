@@ -13,6 +13,23 @@ uniform float level = -0.07;
 
 varying vec2 spot;
 
+// Threads of light, as the sun throws them through shallow water: where two cells meet.
+float threads(vec2 p, float t) {
+	vec2 cell = floor(p);
+	float first = 9.0;
+	float second = 9.0;
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			vec2 c = vec2(float(x), float(y));
+			vec2 own = fract(sin(vec2(dot(cell + c, vec2(127.1, 311.7)), dot(cell + c, vec2(269.5, 183.3)))) * 43758.5);
+			float d = length(c + 0.5 + 0.38 * sin(t + own * TAU) - fract(p));
+			second = min(second, max(first, d));
+			first = min(first, d);
+		}
+	}
+	return second - first;
+}
+
 void vertex() {
 	spot = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz + 0.5;
 }
@@ -36,10 +53,16 @@ void fragment() {
 	float foam = smoothstep(0.045, 0.0, deep + small.x * 0.05) * 0.75 + smoothstep(0.75, 1.0, wave) * smoothstep(0.16, 0.04, deep) * smoothstep(-0.05, 0.2, small.y) * 0.5;
 	// The sky lies on it the more, the flatter one looks.
 	float flat_ = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	ALBEDO *= 0.86 + 0.34 * smoothstep(0.02, 0.16, big.x + small.y * 0.5); // light in flat patches
+	ALBEDO *= 0.90 + 0.22 * smoothstep(-0.25, 0.25, big.x);
+	float near_ = smoothstep(0.55, 0.12, far);
+	float net = near_ > 0.0 ? threads(spot * vec2(2.1, 1.8) + big * 0.55, TIME * 0.7) : 1.0;
+	float wide = fwidth(spot.x) * 2.5;
+	ALBEDO += vec3(0.16, 0.34, 0.36) * smoothstep(0.10 + wide, 0.02, net) * near_ * mix(1.0, 0.35, smoothstep(0.1, 0.5, deep));
 	ALBEDO = mix(ALBEDO, vec3(0.35, 0.70, 0.90), flat_ * 0.38);
 	ALBEDO = mix(ALBEDO, vec3(0.85), clamp(foam, 0.0, 1.0)) * under_clouds(spot);
 	ALPHA = clamp(mix(0.35, 0.95, smoothstep(0.0, 0.30, deep)) * smoothstep(0.0, 0.03, deep) + foam, 0.0, 0.97);
 	ROUGHNESS = mix(0.09, 0.22, far) + foam * 0.5;
 	SPECULAR = 0.42;
+	float glint = smoothstep(0.80, 0.86, texture(noise, spot / 0.9 + drift * 3.0).r * 0.5 + texture(noise, spot.yx / 0.7 - drift * 2.0).b * 0.5 + big.y * 0.35);
+	EMISSION = vec3(1.0, 0.96, 0.85) * glint * 0.8 * near_;
 }

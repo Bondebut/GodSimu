@@ -7,9 +7,9 @@ const FURTHEST := 62.0
 const FIRST := 21.0
 const LOWEST := 0.10 # radians above the horizon
 const HIGHEST := 1.35
-const SUNWARDS := Vector3(0.62, -0.78, -0.42) # the way the light goes
+const SUNWARDS := Vector3(0.72, -0.66, -0.36) # the way the light goes
 const CLEAR := Color("a6d8ea") # the air far away
-const SHADE := Color("a2ade0") # what lies in the shade is blue, and never black
+const SHADE := Color("8f9fe6") # what lies in the shade is blue, and never black
 const HASTE := 10.0 # how fast it follows
 
 @onready var world: Node3D = $"../World"
@@ -34,7 +34,7 @@ func _ready() -> void:
 	camera.far = 220
 	add_child(camera)
 	sun.basis = Basis.looking_at(SUNWARDS)
-	sun.light_color = Color(1.0, 0.93, 0.80)
+	sun.light_color = Color(1.0, 0.90, 0.72)
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.03
 	sun.shadow_normal_bias = 1.2
@@ -51,8 +51,8 @@ func _ready() -> void:
 	e.tonemap_exposure = 1.0
 	e.tonemap_white = 6.0
 	e.adjustment_enabled = true
-	e.adjustment_saturation = 1.0
-	e.adjustment_contrast = 1.0
+	e.adjustment_saturation = 1.03
+	e.adjustment_contrast = 1.10
 	e.glow_enabled = true
 	e.glow_intensity = 0.5
 	e.glow_bloom = 0.10
@@ -136,8 +136,8 @@ func place(at_once := false) -> void:
 	sun.directional_shadow_max_distance = now_far * 2.2 + 6
 	var e := air.environment
 	e.fog_density = lerpf(0.0060, 0.0016, clampf(now_far / 40, 0, 1)) * (1 + gloom * 1.5)
-	sun.light_energy = 2.5 * (1 - 0.55 * gloom)
-	e.ambient_light_energy = 1.25 - 0.25 * gloom
+	sun.light_energy = 2.9 * (1 - 0.60 * gloom)
+	e.ambient_light_energy = 1.05 - 0.10 * gloom
 	sky.set_shader_parameter("gloom", gloom)
 	e.fog_light_color = CLEAR.lerp(Color("7f8a94"), gloom)
 

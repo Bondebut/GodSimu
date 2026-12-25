@@ -79,6 +79,8 @@ void fragment() {
 	float blade = dot(blades, vec3(0.3, 0.59, 0.11)) / 0.38;
 	vec3 lush = mix(vec3(0.41, 0.60, 0.33), vec3(0.60, 0.71, 0.38), smoothstep(0.32, 0.68, wide.r));
 	lush = mix(lush, vec3(0.78, 0.76, 0.42), smoothstep(0.55, 0.75, near.a) * 0.45);
+	lush = mix(lush, lush * vec3(0.72, 0.92, 0.98), smoothstep(0.52, 0.40, wide.b + (near.r - 0.5) * 0.25) * 0.75); // cool hollows
+	lush = mix(lush, lush * vec3(1.16, 1.09, 0.78), smoothstep(0.54, 0.60, wide.g + (near.b - 0.5) * 0.30) * 0.6); // and sunny rises
 	vec3 meadow = lush * mix(1.0, blade, 0.22) * mix(0.93, 1.07, tiny.b);
 	vec3 earth_ = cover(soil, spot, 2.9, 0.7, vec3(0.43, 0.37, 0.29)) * vec3(0.92, 1.0, 1.08);
 	vec3 tundra = mix(meadow * vec3(0.95, 0.88, 0.85), earth_ * 1.15, smoothstep(0.4, 0.62, near.r));
@@ -87,7 +89,7 @@ void fragment() {
 	color = mix(color, mix(meadow * 0.85, floor_ * 1.1, 0.18), edge(w.b, rough, 0.5, 0.25));
 	color *= mix(1.0, 0.90, smoothstep(0.15, 0.9, l.g)); // the shade under trees
 	color = mix(color, mix(floor_ * 1.1, vec3(0.16, 0.2, 0.13), smoothstep(0.5, 0.62, near.r)), edge(u.r, rough, 0.5, 0.2) * 0.85);
-	color *= land;
+	color *= land * vec3(1.02, 0.94, 0.98);
 	color = mix(color, texture(sand, spot / 4.3).rgb * mix(0.92, 1.08, tiny.b), edge(w.a, rough, 0.5, 0.2));
 
 	// Fields: strips of their own, each with rows its own way.
@@ -135,7 +137,7 @@ void fragment() {
 	float white = cap * bare;
 
 	// Snow lies in patches before it covers everything.
-	float cover = smoothstep(0.62 - snow * 0.75, 0.86 - snow * 0.75, near.a * 0.6 + wide.b * 0.4) * step(0.001, snow);
+	float cover = smoothstep(0.70 - snow * 0.75, 0.76 - snow * 0.75, near.a * 0.6 + wide.b * 0.4 + (tiny.b - 0.5) * 0.06) * step(0.001, snow);
 	white = max(white, cover * 0.95 * smoothstep(0.4, 0.62, up.y));
 	color = mix(color, vec3(0.69, 0.715, 0.75) * mix(0.94, 1.03, tiny.b), white);
 
