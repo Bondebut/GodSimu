@@ -29,6 +29,8 @@ type Globe struct {
 	Offers    []Offer    `json:"offers,omitempty"`
 	Contracts []Contract `json:"contracts,omitempty"`
 	Caravans  []Caravan  `json:"caravans,omitempty"`
+	Armies    []Army     `json:"armies,omitempty"` // by rising ID
+	NextArmy  int64      `json:"next_army,omitempty"`
 	// Feats and Wonders are what the world has achieved, and Unrest the last day on
 	// which any gods were at war.
 	Feats   [FeatCount]Done     `json:"feats"`
@@ -277,6 +279,10 @@ func (g *Globe) check() error {
 			return fmt.Errorf("region %d: unknown government %d", i, w.Settlement.Politics.Rule)
 		case w.Ruler != 0 && !known(w.Ruler):
 			return fmt.Errorf("region %d is ruled by god %d, who does not exist", i, w.Ruler)
+		case w.Settlement.Siege.By != 0 && !known(w.Settlement.Siege.By):
+			return fmt.Errorf("region %d is besieged by god %d, who does not exist", i, w.Settlement.Siege.By)
+		case w.Settlement.Watch.Threat < 0 || w.Settlement.Watch.Threat >= ThreatCount || w.Settlement.Watch.Target < 0 || w.Settlement.Watch.Target > len(g.Regions):
+			return fmt.Errorf("region %d: unknown enemies %+v", i, w.Settlement.Watch)
 		}
 	}
 	for _, w := range g.Wonders {
@@ -302,6 +308,11 @@ func (g *Globe) check() error {
 	for _, c := range g.Caravans {
 		if c.From < 0 || c.To < 0 || c.From >= len(g.Regions) || c.To >= len(g.Regions) || c.Good < 0 || c.Good >= GoodCount {
 			return errors.New("a caravan to nowhere")
+		}
+	}
+	for _, a := range g.Armies {
+		if a.Home < 0 || a.To < 0 || a.Home >= len(g.Regions) || a.To >= len(g.Regions) || !known(a.God) {
+			return errors.New("an army from nowhere")
 		}
 	}
 	return nil

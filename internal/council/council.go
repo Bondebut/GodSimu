@@ -174,6 +174,10 @@ func possible(w *world.State, kind world.BuildingKind) bool {
 		if s.Has(kind) > 0 || !w.Coast() {
 			return false
 		}
+	case world.Barracks, world.Walls:
+		if s.Watch.Threat < world.Menaced {
+			return false
+		}
 	case world.Monument:
 		// Something has to lift the stones.
 		if s.Has(world.Works)+s.Has(world.Tower) == 0 || !s.Knows(world.Theology) {
@@ -216,6 +220,9 @@ func urgency(s *world.Settlement, kind world.BuildingKind) int64 {
 	}
 	if people < want {
 		return 0
+	}
+	if kind == world.Barracks || kind == world.Walls {
+		people *= int64(s.Watch.Threat) // fear lends a hand
 	}
 	return people * world.One / want
 }

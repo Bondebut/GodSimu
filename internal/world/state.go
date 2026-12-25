@@ -9,7 +9,7 @@ const One = 1000
 
 // RulesVersion changes whenever the rules or their numbers change. The same
 // seed only gives the same world under the same rules.
-const RulesVersion = 8
+const RulesVersion = 9
 
 // OldestRules is the oldest save that can go on under today's rules. What the rules
 // since then have added begins at zero there.
@@ -96,8 +96,9 @@ type Climate struct {
 // milli-worker-days.
 type Farm struct {
 	Fields int64 `json:"fields"`
-	// Crowding is the share of the fields the settlement needed for itself this
-	// year that it had no land or hands for, per thousand.
+	// Crowding is the share of the fields the settlement would need to live by itself
+	// this year that it did not plant, for want of land or hands or because others
+	// grow its food, per thousand.
 	Crowding    int64 `json:"crowding"`
 	SowNeed     int64 `json:"sow_need"`
 	SowDone     int64 `json:"sow_done"`
@@ -166,6 +167,8 @@ type Settlement struct {
 	Spring bool `json:"spring,omitempty"`
 	// Figures are the people of note who live here, by calling.
 	Figures [CallingCount]Figure `json:"figures"`
+	Watch   Watch                `json:"watch"`
+	Siege   Siege                `json:"siege"`
 }
 
 // Age is how many years the settlement has stood.

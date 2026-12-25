@@ -16,13 +16,14 @@ const WorldPanel := preload("res://world_panel.gd")
 const Settings := preload("res://settings.gd")
 const Dialog := preload("res://dialog.gd")
 const DiplomacyPanel := preload("res://diplomacy_panel.gd")
+const ArmyPanel := preload("res://army_panel.gd")
 const AimsPanel := preload("res://aims_panel.gd")
 const HistoryPanel := preload("res://history_panel.gd")
 const Coach := preload("res://coach.gd")
 const Sound := preload("res://sound.gd")
 
 const SAMPLE := "res://sample_replay.json"
-const VERSION := 8
+const VERSION := 9
 const SPEEDS: Array[float] = [2, 6, 15] # months per second
 const PACES := [[0, "หยุด"], [-1, "เวลาจริง"], [1, "1 วัน/วิ"], [5, "5 วัน/วิ"], [30, "1 เดือน/วิ"]]
 const LOG_LINES := 6
@@ -89,6 +90,7 @@ var faith_panel := FaithPanel.new()
 var society_panel := SocietyPanel.new()
 var world_panel := WorldPanel.new()
 var diplomacy_panel := DiplomacyPanel.new()
+var army_panel := ArmyPanel.new()
 var aims_panel := AimsPanel.new()
 var history_panel := HistoryPanel.new()
 var coach := Coach.new()
@@ -107,6 +109,7 @@ var panels: Array[Control] = [] # on the right, one at a time
 var home_button: Button
 var again_button: Button
 var diplomacy_button: Button
+var army_button: Button # only while there is something to it
 var god_button: Button
 var faith_button: Button
 var society_button: Button
@@ -292,9 +295,18 @@ func _marvel(event: Dictionary) -> void:
 			_cheer("ทั้งโลกทำสำเร็จ: %s" % Text.FEATS.values()[int(p.feat)][0], "เทพทุกองค์ได้ศรัทธา %s" % Text.number(p.faith))
 		"WONDER_DONE":
 			_cheer("%sสร้างเสร็จแล้ว" % Text.BUILDINGS[Text.BUILDING_BY_NUMBER[int(p.building)]], "ที่ %s มีแห่งเดียวในโลก" % Text.town(p.region, scene))
+		"TOWN_TAKEN":
+			sound.play("goal" if p.by == scene.you else "sorrow")
+			if p.by == scene.you:
+				_cheer("ยึด %s ได้แล้ว" % Text.town(event.region, scene) if p.held > 0 else "ทหารของคุณบุกเข้า %s ได้" % Text.town(event.region, scene), "ได้%s" % Text.spoils(p) if p.coins + p.food > 0 else "ในคลังไม่เหลืออะไรให้เอา")
+		"SIEGE_LIFTED":
+			if p.by != scene.you and scene.globe.regions[int(event.region)].ruler == scene.you:
+				_cheer("%s พ้นจากการถูกล้อมแล้ว" % Text.town(event.region, scene), "ทหารของ %s กลับไป เพราะ%s" % [Text.god(p.by, scene), Text.RETREATS[int(p.why)]])
 	if event.region != scene.region:
 		return
 	match event.event_type:
+		"BATTLE":
+			effects.clash()
 		"FIGURE_ROSE":
 			_cheer("%s: %s" % [Text.calling(p.calling), event.name], Text.CALLINGS[Text.CALLING_BY_NUMBER[int(p.calling)]][1], true)
 		"RUINS_FOUND":
@@ -418,6 +430,8 @@ func _advise(frame: Dictionary, asked: int) -> void:
 	if mine and not god.get("prayers", {}).is_empty():
 		var plea: String = god.prayers.keys()[0]
 		coach.suggest("prayer", "ชาวบ้านกำลังอธิษฐาน%s ถ้าช่วยได้ก่อนหมดเวลา คนจะศรัทธาคุณมากขึ้น เปิด \"เทพ\" แล้วใช้พลังที่ตรงกับเรื่องที่ขอ" % Text.PLEAS[plea], func(): return god_panel.prayers if god_panel.visible else god_button, func(): return god_panel.visible and god_panel.chosen >= 0)
+	if ArmyPanel.troubles(frame.globe, scene) > 0 or mine and frame.war.threat == "embroiled":
+		coach.suggest("army", "สงครามมาถึงเมืองของคุณแล้ว เปิด \"กองทัพ\" เพื่อดูว่าเมืองพร้อมรบแค่ไหน เรียกคนออกรบ หรือเรียกกลับมาป้องกันบ้าน", func(): return army_button, func(): return army_panel.visible)
 	for i in scene.gifts.size():
 		if not god.known[i] and god.faith >= scene.gifts[i].faith and god.knowledge >= scene.gifts[i].knowledge:
 			coach.suggest("learn", "ศรัทธาของคุณพอเรียนรู้ \"%s\" แล้ว เลือกพลังนี้ในหน้า \"เทพ\"" % Text.POWERS[scene.gifts[i].key][0], func(): return god_panel.buttons[i] if god_panel.visible else god_button, func(): return god_panel.visible and god_panel.chosen == i)
@@ -613,6 +627,7 @@ func _enter(new_scene: Dictionary) -> void:
 	society_panel.setup(scene, live)
 	world_panel.setup(scene, live)
 	diplomacy_panel.setup(scene, live)
+	army_panel.setup(scene, live)
 	aims_panel.setup(scene, live)
 	history_panel.setup(scene)
 	cheers.clear()
@@ -648,6 +663,9 @@ func _show(frame: Dictionary) -> void:
 		title.text += " · ภัยแล้ง"
 	if frame.society.sick > 0:
 		title.text += " · โรคระบาด"
+	var siege: Dictionary = frame.globe.regions[int(scene.region)].get("siege", {})
+	if not siege.is_empty():
+		title.text += " · ถูกยึด" if siege.held else " · ถูกล้อม"
 	var ruler: int = int(frame.globe.regions[int(scene.region)].ruler)
 	var lines := [
 		"ปกครองโดย  %s" % Text.god(ruler, scene),
@@ -663,6 +681,8 @@ func _show(frame: Dictionary) -> void:
 		"กำลังสร้าง  %s" % (Text.BUILDINGS[frame.building] if frame.has("building") else "-"),
 		"คลังหมู่บ้าน  %d เหรียญ" % frame.treasury,
 	]
+	if frame.war.soldiers + frame.war.away > 0:
+		lines.append("ทหาร  %d คน%s" % [frame.war.soldiers, " · ออกศึก %d" % frame.war.away if frame.war.away > 0 else ""])
 	if frame.path > 0:
 		lines.append("อารยธรรม  %s" % Text.PATHS[scene.paths[int(frame.path) - 1]])
 	stats.text = "\n".join(lines)
@@ -687,6 +707,9 @@ func _show(frame: Dictionary) -> void:
 		if offer.to == scene.you:
 			asked += 1
 	diplomacy_button.text = "การทูต" if asked == 0 else "การทูต (%d)" % asked
+	var troubled := ArmyPanel.troubles(frame.globe, scene)
+	army_button.text = "กองทัพ" if troubled == 0 else "กองทัพ (%d)" % troubled
+	army_button.visible = army_panel.visible or ArmyPanel.matters(frame, scene)
 	_fit_buttons()
 	if live:
 		_advise(frame, asked)
@@ -715,6 +738,8 @@ func _show_panels() -> void:
 		society_panel.show_frame(last_frame)
 	if economy.visible:
 		_show_economy(last_frame)
+	if army_panel.visible:
+		army_panel.show_frame(last_frame)
 	if aims_panel.visible:
 		aims_panel.show_frame(last_frame)
 	if history_panel.visible:
@@ -899,7 +924,7 @@ func _build_ui() -> void:
 	right_side.size_flags_horizontal = Control.SIZE_SHRINK_END
 	right_side.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	economy = _economy_panel()
-	panels = [god_panel, faith_panel, society_panel, economy, diplomacy_panel, aims_panel, history_panel]
+	panels = [god_panel, faith_panel, society_panel, economy, diplomacy_panel, army_panel, aims_panel, history_panel]
 	for panel: PanelContainer in panels:
 		panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		panel.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -914,6 +939,7 @@ func _build_ui() -> void:
 	society_panel.wished.connect(_wish)
 	aims_panel.wished.connect(_wish)
 	diplomacy_panel.wished.connect(_wish)
+	army_panel.wished.connect(_wish)
 	world_panel.wished.connect(_wish)
 	world_panel.closed.connect(world_panel.hide)
 
@@ -951,6 +977,8 @@ func _build_ui() -> void:
 	bar.add_child(Ui.button("แผนที่โลก", _toggle_map))
 	diplomacy_button = Ui.button("การทูต", _open.bind(diplomacy_panel))
 	bar.add_child(diplomacy_button)
+	army_button = Ui.button("กองทัพ", _open.bind(army_panel))
+	bar.add_child(army_button)
 	god_button = Ui.button("เทพ", _open.bind(god_panel))
 	faith_button = Ui.button("ศาสนา", _open.bind(faith_panel))
 	society_button = Ui.button("บ้านเมือง", _open.bind(society_panel))
@@ -1037,7 +1065,7 @@ func _layout() -> void:
 ## Takes the largest buttons that fit side by side at the bottom.
 func _fit_buttons() -> void:
 	var width := get_window().get_visible_rect().size.x
-	var state := [width, compact, live, home_button.visible, again_button.visible, diplomacy_button.text, pace_toggle.text]
+	var state := [width, compact, live, home_button.visible, again_button.visible, diplomacy_button.text, army_button.visible, army_button.text, pace_toggle.text]
 	if state == fitted:
 		return
 	fitted = state
@@ -1050,7 +1078,10 @@ func _fit_buttons() -> void:
 					part.custom_minimum_size.x = look[0]
 					part.add_theme_font_size_override("font_size", look[2])
 		if bar.get_combined_minimum_size().x <= room:
-			return
+			break
+	# Trying on what was too large has stretched the rows.
+	for row: Control in [bar, pace_bar]:
+		row.get_parent().queue_sort()
 
 
 ## The parts of the screen that a notch or rounded corners take: left, top, right,

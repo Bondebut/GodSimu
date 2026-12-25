@@ -26,7 +26,7 @@ func weddings(w *world.State) {
 	r := world.NewRand(w.Seed, world.StreamMarriage, w.Tick)
 	single := func(n *world.Person) bool {
 		age := traits.HumanAge(n.Age)
-		return n.Spouse == 0 && age >= MarryFrom && age <= MarryUntil
+		return n.Spouse == 0 && n.Army == 0 && age >= MarryFrom && age <= MarryUntil
 	}
 	var men []int64
 	for i := range p.Persons {
@@ -106,6 +106,33 @@ func closeEmpty(s *world.Settlement) {
 		s.Market.Treasury += h.Coins
 		return true
 	})
+}
+
+// Slay lets so many of those meant fall to the sword, and returns how many did.
+func Slay(w *world.State, r *world.Rand, who func(*world.Person) bool, many int64) int64 {
+	if many <= 0 {
+		return 0
+	}
+	p := &w.Settlement.People
+	var at []int64
+	for i := range p.Persons {
+		if who(&p.Persons[i]) {
+			at = append(at, p.Persons[i].ID)
+		}
+	}
+	many = min(many, int64(len(at)))
+	dead := map[int64]bool{}
+	for i := range many {
+		k := i + r.Intn(int64(len(at))-i)
+		at[i], at[k] = at[k], at[i]
+		dead[at[i]] = true
+	}
+	if many > 0 {
+		p.Deaths += many
+		p.Slain += many
+		Bury(w, dead)
+	}
+	return many
 }
 
 // Bury removes the dead, passes on what they owned and finds a home for the

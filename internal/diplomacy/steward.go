@@ -1,11 +1,13 @@
 package diplomacy
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/Bondebut/GodSimu/internal/aims"
 	"github.com/Bondebut/GodSimu/internal/divine"
 	"github.com/Bondebut/GodSimu/internal/trade"
+	"github.com/Bondebut/GodSimu/internal/warfare"
 	"github.com/Bondebut/GodSimu/internal/world"
 )
 
@@ -29,6 +31,13 @@ const (
 	TruceYears = 12
 	// Blows is the days between a steward's own strikes in a war.
 	Blows = 180
+	// Bold is how much of a match its armies have to be for a town before a steward
+	// calls on them. It sends no more than Joined at once and stops at Sure.
+	Bold   = 850
+	Sure   = 1500
+	Joined = 3
+	// Grasp is the days a steward goes on with a war while it holds a town.
+	Grasp = 3 * world.DaysPerYear
 )
 
 // steward plays a god nobody has taken: it cares for its people every day and
@@ -150,11 +159,70 @@ func approach(g *world.Globe, god, other *world.God) {
 			ask(world.OfferPeace)
 		}
 	case world.War:
-		if g.Day()-tie.Since >= Weary {
+		if days := g.Day() - tie.Since; days >= Grasp || days >= Weary && !gripping(g, god, other) {
 			ask(world.OfferPeace)
 			return
 		}
 		smite(g, god, other)
+		command(g, god, other)
+	}
+}
+
+// gripping reports whether a god's soldiers hold a town of another, or are about to
+// take one.
+func gripping(g *world.Globe, god, other *world.God) bool {
+	return slices.ContainsFunc(g.Realm(other.ID), func(w *world.State) bool {
+		return w.Settlement.Siege.By == god.ID && w.Settlement.Siege.Worn >= warfare.Nearly
+	})
+}
+
+// command is what a steward does with its armies in a war: it sends them out, one
+// campaign at a time, against the town they stand the best chance with. It leaves
+// those alone whose god is far away.
+func command(g *world.Globe, god, other *world.God) {
+	if divine.Asleep(g, other.ID, god.ID) {
+		return
+	}
+	var free []*world.State
+	for _, w := range g.Realm(god.ID) {
+		if g.Army(w.Index) != nil || w.Settlement.Watch.Target != 0 {
+			return
+		}
+		if w.Settlement.Siege.By == 0 && warfare.Coming(g, w) == nil {
+			free = append(free, w)
+		}
+	}
+	var target *world.State
+	var best int64
+	var sent []*world.State
+	for _, w := range g.Realm(other.ID) {
+		if warfare.Business(g, god.ID, w) != nil {
+			continue
+		}
+		var able []*world.State
+		for _, h := range free {
+			if _, open := warfare.Way(g, h, w, god.ID); open && warfare.Ready(h).Men >= warfare.Band {
+				able = append(able, h)
+			}
+		}
+		slices.SortStableFunc(able, func(a, b *world.State) int {
+			x, y := warfare.Ready(a), warfare.Ready(b)
+			return cmp.Compare(y.Might(), x.Might())
+		})
+		inside := warfare.Expected(w)
+		var sum int64
+		n := 0
+		for n < min(len(able), Joined) && sum*world.One < inside.Might()*Sure {
+			host := warfare.Ready(able[n])
+			sum += host.Might()
+			n++
+		}
+		if odds := sum * world.One / max(inside.Might(), 1); odds >= Bold && odds > best {
+			target, best, sent = w, odds, able[:n]
+		}
+	}
+	for _, h := range sent {
+		_ = warfare.Rouse(g, god, h, target)
 	}
 }
 

@@ -124,6 +124,19 @@ func TestPlayAWorldAndComeBack(t *testing.T) {
 	if r := c.until("refused"); r.Why != "unknown" {
 		t.Errorf("refused with %q", r.Why)
 	}
+	for _, call := range []struct {
+		wish Wish
+		why  string
+	}{
+		{Wish{Do: "rouse", Region: home, Target: home}, "nothing_to_change"},
+		{Wish{Do: "rouse", Region: home, Target: 99}, "unknown"},
+		{Wish{Do: "recall", Region: home}, "no_army"},
+	} {
+		c.say(call.wish)
+		if r := c.until("refused"); r.Why != call.why {
+			t.Errorf("%+v was refused with %q", call.wish, r.Why)
+		}
+	}
 	c.say(Wish{Do: "cast", Region: home, Power: "hearth"})
 	c.until("done")
 	f := c.until("frame").Frame
@@ -267,6 +280,39 @@ func TestTwoPlayersShareAWorld(t *testing.T) {
 	toma.say(join("toma"))
 	if r := toma.until("world"); r.Scene.You != 3 || r.Frame.Globe.Gods[2].Away || !r.Frame.Globe.Gods[0].Away {
 		t.Errorf("Toma came back as god %d", r.Scene.You)
+	}
+}
+
+// TestNewsOfWarReachesBothSides asks who gets to hear what, when none of them is
+// looking.
+func TestNewsOfWarReachesBothSides(t *testing.T) {
+	g, err := world.NewWorld(1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if _, err := g.Enter(world.Avatar{}, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l := &World{globe: g}
+	home, target := g.God(1).Seat, g.God(2).Seat
+	for _, c := range []struct {
+		e    world.Event
+		want [3]bool
+	}{
+		{world.Event{Type: "ARMY_LEFT", Region: home, Payload: map[string]int64{"to": int64(target), "god": 1}}, [3]bool{true, true, false}},
+		{world.Event{Type: "SIEGE_BEGAN", Region: target, Payload: map[string]int64{"by": 1}}, [3]bool{true, true, false}},
+		{world.Event{Type: "BATTLE", Region: target, Payload: map[string]int64{"by": 1, "god": 3}}, [3]bool{true, true, true}},
+		{world.Event{Type: "TOWN_TAKEN", Region: target, Payload: map[string]int64{"by": 1}}, [3]bool{true, true, true}},
+		{world.Event{Type: "ARMY_HOME", Region: home, Payload: map[string]int64{"from": int64(target)}}, [3]bool{true, false, false}},
+		{world.Event{Type: "BUILDING_DONE", Region: target, Payload: map[string]int64{"by": 1}}, [3]bool{false, true, false}},
+	} {
+		for i, god := range g.Gods {
+			if got := l.hears(god, &c.e); got != c.want[i] {
+				t.Errorf("god %d hears of %s: %v", god.ID, c.e.Type, got)
+			}
+		}
 	}
 }
 

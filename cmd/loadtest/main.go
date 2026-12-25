@@ -216,7 +216,7 @@ func (b *bot) play(addr string, until time.Time) error {
 
 func (b *bot) wish(r *rand.Rand) live.Wish {
 	region, god := r.IntN(b.regions), r.IntN(b.gods)+1
-	switch r.IntN(9) {
+	switch r.IntN(10) {
 	case 0, 1:
 		return live.Wish{Do: "look", Region: region}
 	case 2:
@@ -231,6 +231,8 @@ func (b *bot) wish(r *rand.Rand) live.Wish {
 		return live.Wish{Do: "levy", Region: region, Levy: int64(r.IntN(2))*2 - 1}
 	case 7:
 		return live.Wish{Do: "propose", God: god, Kind: world.OfferKind(r.IntN(3)).String()}
+	case 8:
+		return live.Wish{Do: "rouse", Region: region, Target: r.IntN(b.regions)}
 	}
 	return live.Wish{Do: "declare", God: god, Stance: "neutral"}
 }

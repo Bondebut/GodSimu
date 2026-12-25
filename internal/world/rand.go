@@ -28,6 +28,7 @@ const (
 	StreamWild
 	StreamRuins
 	StreamFigures
+	StreamWar
 )
 
 // NewRand returns the generator for one stream at one tick. It depends only on

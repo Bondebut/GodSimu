@@ -115,6 +115,7 @@ func tax(w *world.State) {
 var belongs = [world.JobCount]world.Bloc{
 	world.Builder: world.Guilds, world.Miner: world.Guilds, world.Sawyer: world.Guilds, world.Smith: world.Guilds, world.Artisan: world.Guilds,
 	world.Merchant: world.Traders, world.Scholar: world.Guilds, world.Priest: world.Clergy,
+	world.Soldier: world.Nobles, // whoever wears the crown feeds the guard
 }
 
 // sort finds where each person stands, in the order of the roll. Great wealth

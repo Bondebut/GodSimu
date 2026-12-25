@@ -12,9 +12,10 @@ import (
 // PerScholar is how many people there are to each scholar where there is a school.
 const PerScholar = 120
 
-// wanted is how many people the council would like in each job. Workshops and
-// woodcutting are filled by the worth of the work until the policy's share of
-// workers is used up, and the rest work for food.
+// wanted is how many people the council would like in each job. Soldiers come
+// first, if there is anyone to fear. Workshops and woodcutting are filled by the
+// worth of the work until the policy's share of workers is used up, and the rest
+// work for food.
 func wanted(w *world.State) world.Hands {
 	s := &w.Settlement
 	plan := economy.Plan(s)
@@ -76,6 +77,8 @@ func wanted(w *world.State) world.Hands {
 	order := []world.Job{world.Woodcutter, world.Builder, world.Miner, world.Sawyer, world.Smith, world.Merchant, world.Priest, world.Artisan, world.Scholar}
 	slices.SortStableFunc(order, func(a, b world.Job) int { return cmp.Compare(value[b], value[a]) })
 	var out world.Hands
+	out[world.Soldier] = s.Muster()
+	workers = max(workers-max(out[world.Soldier]-s.People.Out, 0), 0)
 	budget := workers * workshopShare[s.Council.Policy] / world.One
 	for _, job := range order {
 		out[job] = min((need[job]+world.One-1)/world.One, slots[job], budget)
@@ -98,11 +101,12 @@ func assign(s *world.Settlement) {
 	}
 	open := func(job world.Job) int64 { return s.Council.Wanted[job] - have[job] }
 	value := economy.DayValue(s)
+	value[world.Soldier] = math.MaxInt64 // nobody haggles when the town is in danger
 	// best is the job short of hands whose work is worth most.
 	best := func(n *world.Person) world.Job {
 		pick := world.NoJob
 		for job := world.Farmer; job < world.JobCount; job++ {
-			if job == world.Priest && n.Creed == world.OldWays {
+			if job == world.Priest && n.Creed == world.OldWays || job == world.Soldier && !s.Fit(n) {
 				continue
 			}
 			if open(job) > 0 && (pick == world.NoJob || value[job] > value[pick]) {
@@ -119,13 +123,22 @@ func assign(s *world.Settlement) {
 
 	for i := range p.Persons {
 		n := &p.Persons[i]
+		if n.Army != 0 {
+			continue
+		}
 		switch able := r.Ability(n.Age) > 0; {
 		case !able && n.Job != world.NoJob:
 			move(n, world.NoJob, 0) // too old to work
+		case n.Job == world.Soldier && !s.Fit(n):
+			job := best(n)
+			if job == world.NoJob {
+				job = world.Farmer
+			}
+			move(n, job, 0)
 		case able && n.Job == world.NoJob:
 			job, skill := world.NoJob, int64(0)
 			for _, id := range [...]int64{n.Father, n.Mother} {
-				if parent := p.Person(id); job == world.NoJob && parent != nil && parent.Job != world.NoJob {
+				if parent := p.Person(id); job == world.NoJob && parent != nil && parent.Job != world.NoJob && parent.Job != world.Soldier {
 					job, skill = parent.Job, parent.Skill/2
 				}
 			}
@@ -154,10 +167,13 @@ func assign(s *world.Settlement) {
 			break
 		}
 		n := &p.Persons[i]
-		if n.Job == world.NoJob || open(n.Job) >= 0 {
+		if n.Job == world.NoJob || n.Army != 0 || open(n.Job) >= 0 {
 			continue
 		}
 		job := best(n)
+		if job == world.NoJob && n.Job == world.Soldier {
+			job = world.Farmer // nobody stays under arms for want of other work
+		}
 		if job == world.NoJob {
 			continue
 		}

@@ -15,6 +15,7 @@ var sounds = map[string]func(*rand.Rand) *clip{
 	"tap": tap, "open": open, "refused": refused,
 	// News.
 	"prayer": prayer, "goal": goal, "wonder": wonder, "sorrow": sorrow, "howl": howl, "built": built,
+	"horn": horn, "battle": battle,
 	// Miracles.
 	"bloom": bloom, "hearth": hearth, "thunder": thunder, "shield": shield, "restore": restore, "wrath": wrath,
 }
@@ -271,6 +272,40 @@ func howl(r *rand.Rand) *clip {
 	}
 	c.room(0.9)
 	c.level(0.55)
+	return c
+}
+
+// horn calls soldiers together: a short low note and a long one above it.
+func horn(r *rand.Rand) *clip {
+	c := newClip(5, false)
+	for _, call := range [...]struct{ at, long, note float64 }{{0.05, 0.8, 50}, {0.95, 2.6, 57}} {
+		for k, loud := range [...]float64{0.5, 0.42, 0.3, 0.2, 0.12, 0.07} { // the overtones of brass
+			note := call.note + 12*math.Log2(float64(k+1))
+			c.glide(call.at, call.long, note-0.7, note, loud, float64(k%2)*0.3-0.15)
+		}
+		c.noise(r, call.at, 0.25, 0.3, 0, func(t float64) (float64, float64, float64) { return math.Exp(-t * 18), 200, 1400 })
+	}
+	c.room(0.9)
+	c.level(0.6)
+	return c
+}
+
+// battle is steel on steel over the tread of many feet.
+func battle(r *rand.Rand) *clip {
+	c := newClip(4.5, false)
+	for i := range 10 {
+		c.drum(r, float64(i)*0.36, 58, 0.55, 0.3*math.Sin(float64(i)), 0.5)
+	}
+	for range 16 {
+		at, pan := 0.2+r.Float64()*3.1, r.Float64()*1.4-0.7
+		c.bell(at, 90+r.Float64()*11, 0.14+0.12*r.Float64(), pan, 0.4)
+		c.noise(r, at, 0.05, 0.6, pan, func(t float64) (float64, float64, float64) { return math.Exp(-t * 80), 2500, 9000 })
+	}
+	c.noise(r, 0, 4.2, 0.35, 0, func(t float64) (float64, float64, float64) {
+		return swell(t, 4.2, 0.6, 1.8) * (0.8 + 0.2*sine(2.3, t)), 180, 900
+	})
+	c.room(0.5)
+	c.level(0.6)
 	return c
 }
 

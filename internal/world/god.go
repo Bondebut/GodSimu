@@ -98,10 +98,13 @@ const (
 	PleaWarmth
 	PleaWoods
 	PleaHealth
+	PleaSafety
 	PleaCount
 )
 
-func (p Plea) String() string { return [...]string{"rain", "food", "warmth", "woods", "health"}[p] }
+func (p Plea) String() string {
+	return [...]string{"rain", "food", "warmth", "woods", "health", "safety"}[p]
+}
 
 // Prayer is a plea still waiting for an answer.
 type Prayer struct {

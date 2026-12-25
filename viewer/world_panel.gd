@@ -45,7 +45,7 @@ func _ready() -> void:
 	side.add_child(scroll)
 	for part in [facts, sways, trade]:
 		news.add_child(part)
-	news.add_child(Ui.label("สีพื้น: ผู้ปกครอง · ลายเฉียง: ผู้ที่คนเชื่อฟังจริง\nเส้นประ: กองคาราวาน · จุดแดง: กำลังขาดอาหาร · ดาว: มีสิ่งมหัศจรรย์\nเสาหัก: ซากเมือง (สีจาง: ยังไม่มีใครสำรวจ)", 13))
+	news.add_child(Ui.label("สีพื้น: ผู้ปกครอง · ลายเฉียง: ผู้ที่คนเชื่อฟังจริง\nเส้นประ: กองคาราวาน · จุดแดง: กำลังขาดอาหาร · ดาว: มีสิ่งมหัศจรรย์\nเสาหัก: ซากเมือง (สีจาง: ยังไม่มีใครสำรวจ)\nธง: กองทัพ · วงแดง: เมืองที่ถูกล้อม", 13))
 	var buttons := Ui.row(10)
 	buttons.add_child(look)
 	buttons.add_child(Ui.button("ปิดแผนที่", func(): closed.emit()))
@@ -92,6 +92,9 @@ func refresh() -> void:
 			lines.append("แต่ผู้คนเชื่อฟัง %s มากกว่า" % Text.god(r.holder, scene))
 		if r.slipping > 0:
 			lines.append("กำลังหลุดมือ เดือนที่ %d จาก 24" % r.slipping)
+		if r.has("siege"):
+			var q: Dictionary = r.siege
+			lines.append("ถูกทหาร%s %d คน%s %d วันแล้ว%s" % [Text.whose(q.by, scene), q.men, "ยึดไว้" if q.held else "ล้อม", q.days, "" if q.held else " แนวป้องกันเสียไป %d%%" % (q.worn / 10)])
 		lines.append("อาหารพออีก %d วัน%s" % [r.food_days, " (ขาดแคลน)" if r.hungry else ""])
 		if map.wonders.has(map.chosen):
 			lines.append("สิ่งมหัศจรรย์: %s" % ", ".join(map.wonders[map.chosen]))

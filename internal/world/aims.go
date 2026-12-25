@@ -58,15 +58,15 @@ type Wonder struct {
 }
 
 // WonderCount is how many different wonders there are.
-const WonderCount = int(BuildingCount - WorldTree)
+const WonderCount = int(Cathedral - WorldTree + 1)
 
 // Wonder reports whether a building is one of the wonders of the world.
-func (k BuildingKind) Wonder() bool { return k >= WorldTree && k < BuildingCount }
+func (k BuildingKind) Wonder() bool { return k >= WorldTree && k <= Cathedral }
 
 // Wonders lists every kind of wonder.
 func Wonders() []BuildingKind {
 	var out []BuildingKind
-	for k := WorldTree; k < BuildingCount; k++ {
+	for k := WorldTree; k <= Cathedral; k++ {
 		out = append(out, k)
 	}
 	return out

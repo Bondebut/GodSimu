@@ -115,6 +115,9 @@ func deaths(r *world.Rand, w *world.State) {
 		if age >= 100 || n.Age >= race.MaxAge-1 {
 			usual = world.PerBillion
 		}
+		if n.Army != 0 {
+			extra, ill = 0, 0 // they eat from their own packs
+		}
 		roll := r.Intn(world.PerBillion)
 		if roll >= usual+extra+ill {
 			continue
@@ -155,6 +158,9 @@ func births(r *world.Rand, s *world.Settlement) {
 	for i := range int(total) {
 		n := &p.Persons[i]
 		if age := traits.HumanAge(n.Age); n.Sex != world.Female || n.Spouse == 0 || age < 16 || age >= 45 {
+			continue
+		}
+		if p.Out > 0 && (n.Army != 0 || p.Person(n.Spouse).Army != 0) {
 			continue
 		}
 		if r.Intn(world.PerBillion) >= rate*traits.Pace(n.Age)/world.One {
@@ -238,11 +244,16 @@ func leave(w *world.State, r *world.Rand, rate int64) {
 }
 
 // Leave sends the chosen households out onto the road with all they own, and
-// returns how many people went.
+// returns how many people went. Those with someone away in an army wait for them.
 func Leave(w *world.State, gone map[int64]bool) int64 {
-	figures.Depart(w, gone)
 	s := &w.Settlement
 	p := &s.People
+	for i := range p.Persons {
+		if p.Persons[i].Army != 0 {
+			delete(gone, p.Persons[i].Home)
+		}
+	}
+	figures.Depart(w, gone)
 	for i := range p.Households {
 		h := &p.Households[i]
 		if !gone[h.ID] {
@@ -335,8 +346,14 @@ func ending(w *world.State) world.End {
 	return world.Dwindled
 }
 
-// Forsake has everyone pack up and go, and leaves the town to fall down.
+// Forsake has everyone pack up and go, and leaves the town to fall down. Soldiers
+// who are away hear of it and join their families on the road.
 func Forsake(w *world.State, end world.End) int64 {
+	p := &w.Settlement.People
+	for i := range p.Persons {
+		p.Persons[i].Army = 0
+	}
+	p.Out = 0
 	all := map[int64]bool{}
 	for _, h := range w.Settlement.People.Households {
 		all[h.ID] = true

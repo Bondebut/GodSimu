@@ -46,7 +46,9 @@ func raid(w *world.State, meat int64) {
 		name, slain = s.FullName(hero), slain*2
 	} else {
 		for range r.Intn(Caught + 1) {
-			dead[s.People.Persons[r.Intn(s.People.Total())].ID] = true
+			if n := &s.People.Persons[r.Intn(s.People.Total())]; n.Army == 0 {
+				dead[n.ID] = true
+			}
 		}
 	}
 	slain = min(slain, l.Pack/2)

@@ -1,10 +1,11 @@
 extends Control
-## The whole world seen from above, each continent apart: who rules where, the towns, and the
-## caravans on their way.
+## The whole world seen from above, each continent apart: who rules where, the towns, the
+## caravans on their way, and the armies.
 
 signal picked(region: int)
 
 const Text := preload("res://text.gd")
+const Flag := preload("res://flag.gd")
 const SEA := Color("2c5f82")
 const LAND: Array[Color] = [Color("3f7fae"), Color("8fb573"), Color("5c8f58"), Color("8b8f98"),
 	SEA, Color("dcc484"), Color("6f8558"), Color("aeb596"),
@@ -114,8 +115,13 @@ func _draw() -> void:
 		var to := _place(int(c.to))
 		draw_dashed_line(from, to, Color(1, 1, 1, 0.55), 2, 7)
 		draw_circle(from.lerp(to, c.gone / 1000.0), 5, Color("fff1c4"))
+	for a in globe.armies:
+		if not a.camped:
+			draw_line(_place(int(a.home)), _place(int(a.to)), Color(Text.god_color(a.god), 0.8), 3, true)
 	for i in globe.regions.size():
 		_draw_town(i)
+	for a in globe.armies:
+		_draw_army(a)
 	draw_rect(_square(on_screen).grow(-3), Color(1, 1, 1, 0.5), false, 2)
 	draw_rect(_square(chosen).grow(-2), Color.WHITE, false, 4)
 
@@ -145,8 +151,13 @@ func _draw_town(i: int) -> void:
 		return
 	var at := _place(i)
 	var small := _square(i).size.x < 80 # there is only room for a name
-	var radius := 5 + sqrt(r.population) / (8 if small else 4)
+	var radius := _radius(i)
 	draw_circle(at, radius + 2, Color(0.07, 0.1, 0.14))
+	if r.has("siege"):
+		# A ring closes around the town as its defence wears down.
+		var share: float = 1.0 if r.siege.held else r.siege.worn / 1000.0
+		draw_arc(at, radius + 5, 0, TAU, 40, Color(0.07, 0.1, 0.14, 0.85), 6, true)
+		draw_arc(at, radius + 5, -PI / 2, -PI / 2 + TAU * maxf(share, 0.04), 40, Color("ff5a3c"), 4, true)
 	draw_circle(at, radius, Text.god_color(r.ruler))
 	if r.hungry:
 		draw_circle(at, radius * 0.45, Color("c0392b"))
@@ -163,6 +174,22 @@ func _draw_town(i: int) -> void:
 			else:
 				draw_string(font, spot, line, HORIZONTAL_ALIGNMENT_CENTER, _square(i).size.x, letters, ink)
 			spot.y += letters + 2
+
+
+func _radius(i: int) -> float:
+	return 5 + sqrt(globe.regions[i].population) / (8 if _square(i).size.x < 80 else 4)
+
+
+## An army on its way, or before the gate, with how many they are.
+func _draw_army(a: Dictionary) -> void:
+	var home := _place(int(a.home))
+	var to := _place(int(a.to))
+	var at := to.move_toward(home, _radius(int(a.to)) + 14) if a.camped else home.lerp(to, 1 - a.gone / 1000.0 if a.back else a.gone / 1000.0)
+	Flag.paint(self, at + Vector2(0, 6), Text.god_color(a.god), 26)
+	var font := get_theme_font("font", "Label")
+	var spot := at + Vector2(-20, 20)
+	draw_string_outline(font, spot, str(int(a.men)), HORIZONTAL_ALIGNMENT_CENTER, 40, 13, 5, Color(0.07, 0.1, 0.14))
+	draw_string(font, spot, str(int(a.men)), HORIZONTAL_ALIGNMENT_CENTER, 40, 13, Color.WHITE)
 
 
 ## Three broken pillars, fainter while nobody has been there.

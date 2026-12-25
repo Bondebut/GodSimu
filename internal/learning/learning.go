@@ -67,7 +67,8 @@ var Lessons = [world.ArtCount]Lesson{
 	world.Arcana:      {Needs: years{world.Praying: 1100, world.Study: 520}, After: []world.Art{world.Theology}},
 }
 
-// practised is the side of life each job teaches.
+// practised is the side of life each job teaches. Soldiers learn nothing that is of
+// use to others.
 var practised = [world.JobCount]world.Practice{
 	world.Farmer: world.Tilling, world.Forager: world.Wilds, world.Woodcutter: world.Wilds,
 	world.Builder: world.Raising, world.Miner: world.Raising,
@@ -97,7 +98,7 @@ func practise(s *world.Settlement) {
 	var scholars int64
 	for i := range s.People.Persons {
 		n := &s.People.Persons[i]
-		if n.Job == world.NoJob {
+		if n.Job == world.NoJob || n.Job == world.Soldier {
 			continue
 		}
 		heads[practised[n.Job]]++
@@ -167,7 +168,7 @@ func discover(w *world.State) {
 		Teach(w, a, how)
 		if how == WorkedOut {
 			figures.Rise(w, world.Inventor, Invented, func(n *world.Person) bool {
-				return n.Job != world.NoJob && Lessons[a].Needs[practised[n.Job]] > 0
+				return n.Job != world.NoJob && n.Job != world.Soldier && Lessons[a].Needs[practised[n.Job]] > 0
 			})
 		}
 		return

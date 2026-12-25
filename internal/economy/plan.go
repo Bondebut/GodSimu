@@ -68,6 +68,9 @@ var Blueprints = [world.BuildingCount]Blueprint{
 	world.GreatLibrary: {Cost: goods(0, 350, 350), Work: 40_000 * world.One, People: 400},
 	world.SkyGarden:    {Cost: goods(0, 450, 250), Work: 40_000 * world.One, People: 450},
 	world.Cathedral:    {Cost: goods(0, 500, 250), Work: 40_000 * world.One, People: 450},
+
+	world.Barracks: {Cost: goods(30, 30, 40), Work: 200 * world.One, Slots: 6, People: 130},
+	world.Walls:    {Cost: goods(40, 260, 20), Work: 900 * world.One, People: 180},
 }
 
 // Calls is the art a building takes, plus one. Zero means anyone can put it up.
@@ -112,6 +115,8 @@ var Recipes = [world.BuildingCount]Recipe{
 	world.Vineyard:    {Job: world.Artisan, Out: world.Wine, Make: 1000, Work: 4000},
 	world.SpiceGarden: {Job: world.Artisan, Out: world.Spice, Make: 1000, Work: 4000},
 	world.FurLodge:    {Job: world.Artisan, Out: world.Furs, Make: 1000, Work: 4000},
+
+	world.Barracks: {Job: world.Smith, In: world.Stock{world.Iron: 1000, world.Charcoal: 1000}, Out: world.Weapons, Make: 1000, Work: 8000},
 }
 
 // CraftJobs are the jobs that work from recipes.
@@ -144,7 +149,15 @@ func plan(s *world.Settlement, orders *world.Stock) Needs {
 		project = Blueprints[s.Project.Kind].Cost
 	}
 
-	var tools, iron, charcoal int64
+	// One weapon for every soldier at home. A town that cannot make its own would buy
+	// them.
+	arms := max(s.Muster()-s.People.Out, 0) * world.One
+	want(world.Weapons, 0, arms)
+
+	var tools, iron, charcoal, forged int64
+	if s.Has(world.Barracks) > 0 {
+		forged = max(arms-s.Stock[world.Weapons], 0) + orders[world.Weapons]
+	}
 	if s.Has(world.Smithy) > 0 {
 		workers := s.Workforce()
 		goal := workers * ToolGoal[s.Council.Policy] / world.One
@@ -155,11 +168,13 @@ func plan(s *world.Settlement, orders *world.Stock) Needs {
 		tools = min(tools, s.Has(world.Smithy)*Blueprints[world.Smithy].Slots*world.DaysPerYear*
 			world.One/Recipes[world.Smithy].Work*world.One)
 		n.Use[world.Tools] = tools
-		iron = tools
+	}
+	if s.Has(world.Smithy)+s.Has(world.Barracks) > 0 {
+		iron = tools + forged
 		want(world.Iron, iron, project[world.Iron])
 	}
 	if s.Has(world.Smelter) > 0 {
-		charcoal = iron + tools
+		charcoal = iron + tools + forged
 		want(world.Ore, iron*2, 0)
 		want(world.Charcoal, charcoal, 0)
 	}

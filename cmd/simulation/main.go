@@ -38,6 +38,7 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 	others := fs.Int("others", -1, fmt.Sprintf("share the world with this many gods the world plays itself, 0 to %d; -1 gives the one god a small world alone", world.MaxStewards))
 	continents := fs.Int("continents", 1, fmt.Sprintf("the size of a shared world, 1 to %d", world.MaxContinents))
 	care := fs.Bool("care", false, "let the first god answer prayers by itself")
+	steward := fs.Bool("steward", false, "have the world play the first god too")
 	load := fs.String("load", "", "continue from this save instead of a new world")
 	save := fs.String("save", "", "write the final world here")
 	events := fs.String("events", "", "write every event here, one JSON object per line")
@@ -63,6 +64,7 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 	}
 	// The table follows the first god's first town.
 	god := g.Gods[0]
+	god.Steward = god.Steward || *steward
 	w := g.Regions[god.Seat]
 	if *policy != "" {
 		if err := w.Settlement.Council.Hold(*policy, w.Day()); err != nil {
@@ -140,7 +142,8 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 					notes += " rule:" + world.Bloc(e.Payload["to"]).String()
 				case "RIOT", "STRIKE", "BOYCOTT", "DENOUNCED", "PLOT", "STORM", "QUAKE", "WILDFIRE", "PLAGUE", "BITTER_WINTER", "WELLSPRING", "REFUGEES",
 					"FLOOD", "BLIGHT", "PROPHECY", "VEIN_FOUND", "RUINS_FOUND", "UPRISING", "LAND_CHANGED_HANDS",
-					"WOLVES", "HERDS_TEEMING", "HERDS_GONE", "PASTURE_BARE", "TOWN_FELL":
+					"WOLVES", "HERDS_TEEMING", "HERDS_GONE", "PASTURE_BARE", "TOWN_FELL",
+					"ARMY_LEFT", "ARMY_HOME", "ARMY_LOST", "SIEGE_BEGAN", "SIEGE_LIFTED", "BATTLE", "TOWN_TAKEN", "TOWN_FREED":
 					notes += " " + strings.ToLower(e.Type)
 				case "TIER_CHANGED":
 					notes += " " + world.Tier(e.Payload["to"]).String()

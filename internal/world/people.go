@@ -38,6 +38,8 @@ type Person struct {
 	// since which day. At home the town keeps that itself.
 	Calling Calling `json:"calling,omitempty"`
 	Known   int64   `json:"known,omitempty"`
+	// Army is the army a soldier is away with, or zero for everyone at home.
+	Army int64 `json:"army,omitempty"`
 }
 
 // Household shares a purse and a name.
@@ -63,6 +65,9 @@ type Population struct {
 	Immigrants int64                 `json:"immigrants"`
 	Emigrants  int64                 `json:"emigrants"`
 	Marriages  int64                 `json:"marriages"`
+	// Out is how many are away with an army, and Slain the part of Deaths due to war.
+	Out   int64 `json:"out,omitempty"`
+	Slain int64 `json:"slain,omitempty"`
 }
 
 func (p *Population) Total() int64 { return int64(len(p.Persons)) }
@@ -110,6 +115,9 @@ func (p *Population) Remove(gone func(*Person) bool) {
 		}
 		left[n.ID] = true
 		p.Cohorts[n.Age][n.Sex]--
+		if n.Army != 0 {
+			p.Out--
+		}
 		return true
 	})
 	for i := range p.Persons {
