@@ -107,17 +107,13 @@ func _tap() -> void:
 	play("tap")
 
 
+## How loud a part of the sound is, as one of the levels.
 static func level(part: String) -> int:
 	return clampi(int(Settings.read(part, 2)), 0, LEVELS.size() - 1)
 
 
-## What the menu calls a part of the sound, with how loud it is.
-static func caption(part: String) -> String:
-	return "%s: %s" % [PARTS[part], LEVELS[level(part)][0]]
-
-
-func next_level(part: String) -> void:
-	Settings.write(part, (level(part) + LEVELS.size() - 1) % LEVELS.size())
+func set_level(to: int, part: String) -> void:
+	Settings.write(part, to)
 	_tune()
 
 

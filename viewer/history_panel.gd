@@ -1,10 +1,9 @@
-extends PanelContainer
+extends VBoxContainer
 ## What people remember: the history of the town on screen and of the whole world, the
 ## people of note, and the towns that are gone.
 
 const Text := preload("res://text.gd")
 const Ui := preload("res://ui.gd")
-const PAGES := ["เมืองนี้", "ทั้งโลก", "บุคคลสำคัญ", "ซากเมือง"]
 const PEOPLE := 2 # pages
 const RUINS := 3
 const GOLD := Color("ffd76a")
@@ -31,7 +30,6 @@ var figures: Array = [] # who is alive, as last shown
 var shown := 0
 var many := STEP
 var stale := true
-var tabs: Array[Button] = []
 var heading := Ui.label("", 14)
 var list := Ui.column(0)
 
@@ -65,32 +63,15 @@ class Bead extends Control:
 
 
 func _ready() -> void:
-	custom_minimum_size.x = 420
-	var box := Ui.column(8)
-	var top := Ui.row(8)
-	var name_ := Ui.label("ประวัติศาสตร์", 18)
-	name_.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(name_)
-	top.add_child(heading)
-	box.add_child(top)
-	var row := Ui.row(6)
-	for i in PAGES.size():
-		var tab := Ui.button(PAGES[i], turn.bind(i), 40, 14)
-		tab.toggle_mode = true
-		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tab.set_pressed_no_signal(i == 0)
-		tabs.append(tab)
-		row.add_child(tab)
-	box.add_child(row)
-	box.add_child(list)
-	add_child(box)
+	add_theme_constant_override("separation", 6)
+	heading.modulate = Ui.GOLD
+	add_child(heading)
+	add_child(list)
 
 
 func turn(page: int) -> void:
 	shown = page
 	many = STEP
-	for i in tabs.size():
-		tabs[i].set_pressed_no_signal(i == page)
 	_write()
 
 
@@ -145,6 +126,7 @@ func _write() -> void:
 		PEOPLE: _write_people()
 		RUINS: _write_ruins()
 		_: _write_lines(all if shown == 1 else town, shown == 1)
+	heading.visible = heading.text != ""
 
 
 ## The latest comes first, and more of the past at the touch of a button.
@@ -237,11 +219,7 @@ func _latest(r: Dictionary) -> float:
 
 
 func _title(text: String) -> void:
-	var line := Ui.label(text, 15)
-	line.modulate = Color(1, 1, 1, 0.75)
-	line.custom_minimum_size.y = 30
-	line.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	list.add_child(line)
+	list.add_child(Ui.section(text))
 
 
 func _say(text: String) -> void:

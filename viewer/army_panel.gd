@@ -1,4 +1,4 @@
-extends PanelContainer
+extends VBoxContainer
 ## Soldiers: how ready the town on screen is for a fight and why, the armies on the
 ## road, the towns under siege, and where people could be called on to march. No one
 ## number says who is stronger, so everything that counts has a line of its own.
@@ -26,7 +26,6 @@ var box := Ui.column(6)
 
 
 func _ready() -> void:
-	custom_minimum_size.x = 420
 	add_child(box)
 
 
@@ -55,19 +54,11 @@ func refresh() -> void:
 	for old in box.get_children():
 		box.remove_child(old)
 		old.queue_free()
-	box.add_child(Ui.label("กองทัพ", 18))
 	_draw_town()
 	_draw_troubles()
 	_draw_armies()
 	if _mine(int(scene.region)):
 		_draw_choices()
-
-
-## Whether there is anything about war that the player should know.
-static func matters(new_frame: Dictionary, scene_: Dictionary) -> bool:
-	if new_frame.war.threat != "quiet" and new_frame.globe.regions[int(scene_.region)].ruler == scene_.you:
-		return true
-	return troubles(new_frame.globe, scene_) > 0 or new_frame.globe.armies.any(func(a): return a.god == scene_.you)
 
 
 ## How many of the player's towns are under siege, held, or about to be.
@@ -166,7 +157,7 @@ func _draw_troubles() -> void:
 			continue
 		_say("%s ถูกทหาร%s %s มา %d วัน" % [Text.town(i, scene), Text.whose(siege.by, scene), "ยึดไว้" if siege.held else "ล้อม", siege.days], ROSE)
 		if live:
-			box.add_child(Ui.button("ไปที่ %s" % Text.town(i, scene), func(): wished.emit({"do": "look", "region": i}), 36, 14))
+			box.add_child(Ui.button("ไปที่ %s" % Text.town(i, scene), func(): wished.emit({"do": "look", "region": i}), 40, 14))
 
 
 func _draw_armies() -> void:
@@ -195,7 +186,7 @@ func _draw_army(a: Dictionary) -> void:
 		box.add_child(meter)
 	_say("เสบียงพออีก %d วัน%s" % [a.get("food_days", 0), "" if a.back else " ถ้ากำลังใจต่ำกว่า 25% ทหารจะกลับบ้านเอง"])
 	if live and not a.back:
-		box.add_child(Ui.button("เรียกกลับบ้าน", func(): wished.emit({"do": "recall", "region": int(a.home)}), 36, 14))
+		box.add_child(Ui.button("เรียกกลับบ้าน", func(): wished.emit({"do": "recall", "region": int(a.home)}), 40, 14))
 
 
 # --- What a god can say ---------------------------------------------------------
@@ -208,7 +199,7 @@ func _draw_choices() -> void:
 		var lacks: Array = war.call.lacks.map(func(l): return Text.LACKS[l])
 		_say("ยังไม่ออกเดินทาง: %s\nถ้าไม่พร้อมภายใน %d วัน ชาวเมืองจะเลิกคิด" % [", ".join(lacks), war.call.days] if not lacks.is_empty() else "พร้อมออกเดินทางแล้ว")
 		if live:
-			box.add_child(Ui.button("ยกเลิก", func(): wished.emit({"do": "recall", "region": int(scene.region)}), 36, 14))
+			box.add_child(Ui.button("ยกเลิก", func(): wished.emit({"do": "recall", "region": int(scene.region)}), 40, 14))
 		return
 	if war.targets.is_empty() or war.away > 0:
 		return
@@ -241,13 +232,10 @@ func _draw_target(t: Dictionary) -> void:
 	row.add_child(odds)
 	box.add_child(row)
 	if live:
-		var button := Ui.button("เรียกคนไป%s ใช้ศรัทธา %d" % ["ช่วย" if t.help else "ตี", FAITH], func(): wished.emit({"do": "rouse", "region": int(scene.region), "target": int(t.region)}), 36, 14)
+		var button := Ui.button("เรียกคนไป%s ใช้ศรัทธา %d" % ["ช่วย" if t.help else "ตี", FAITH], func(): wished.emit({"do": "rouse", "region": int(scene.region), "target": int(t.region)}), 40, 14)
 		button.disabled = frame.god.faith < FAITH
 		box.add_child(button)
 
 
 func _title(text: String) -> void:
-	box.add_child(HSeparator.new())
-	var line := Ui.label(text, 16, true)
-	line.modulate = GOLD
-	box.add_child(line)
+	box.add_child(Ui.section(text))

@@ -1,4 +1,4 @@
-extends PanelContainer
+extends VBoxContainer
 ## The other gods: how each stands with the player, what they offer, and what
 ## binds them.
 
@@ -20,7 +20,6 @@ var box := Ui.column(6)
 
 
 func _ready() -> void:
-	custom_minimum_size.x = 420
 	add_child(box)
 
 
@@ -52,7 +51,7 @@ func refresh() -> void:
 		box.remove_child(old)
 		old.queue_free()
 	_draw_offers()
-	box.add_child(Ui.label("เทพในทวีปนี้", 18))
+	box.add_child(Ui.section("เทพในทวีปนี้"))
 	if globe.gods.size() < 2:
 		box.add_child(Ui.label("ยังมีคุณเพียงองค์เดียว", 14))
 	for god in globe.gods:
@@ -71,7 +70,7 @@ func _left(contract: Dictionary) -> int:
 func _draw_offers() -> void:
 	if globe.offers.is_empty():
 		return
-	box.add_child(Ui.label("ข้อเสนอ", 18))
+	box.add_child(Ui.section("ข้อเสนอที่รอคำตอบ"))
 	for offer in globe.offers:
 		var mine: bool = offer.from == scene.you
 		var text := "คุณเสนอ%sต่อ %s" % [Text.OFFERS[offer.kind], Text.god(offer.to, scene)] if mine \
@@ -87,7 +86,6 @@ func _draw_offers() -> void:
 			row.add_child(_ask("ตกลง", {"do": "answer", "offer": offer.id, "accept": true}))
 		row.add_child(_ask("ถอนข้อเสนอ" if mine else "ปฏิเสธ", {"do": "answer", "offer": offer.id, "accept": false}))
 		box.add_child(row)
-	box.add_child(HSeparator.new())
 
 
 func _describe(t: Dictionary) -> String:
@@ -174,7 +172,7 @@ func _draw_choices(god: Dictionary, bond: Dictionary) -> void:
 				box.add_child(Ui.label("ประกาศสงครามได้เมื่อเป็นศัตรูกันครบ 30 วัน และอีกฝ่ายพ้นความคุ้มครองแล้ว", 13, true))
 	if stance in ["enemy", "war"]:
 		return
-	box.add_child(Ui.label("สัญญาบริวาร", 16))
+	box.add_child(Ui.section("สัญญาบริวาร"))
 	var renewing := not bond.is_empty()
 	if renewing:
 		box.add_child(Ui.label("%s\nเหลืออีกราว %d วัน" % [_describe(bond.terms), _left(bond)], 13, true))
@@ -204,9 +202,9 @@ func _draw_terms() -> void:
 	flow.add_theme_constant_override("v_separation", 6)
 	flow.add_child(Ui.button("ส่วย %d%%" % (terms.tribute / 10), func():
 		terms.tribute = TRIBUTES[(TRIBUTES.find(terms.tribute) + 1) % TRIBUTES.size()]
-		refresh.call_deferred(), 36, 14))
+		refresh.call_deferred(), 40, 14))
 	for part in [["defend", "ช่วยเมื่อถูกโจมตี"], ["passage", "ค้าขายถึงกัน"], ["peace", "ไม่โจมตีพันธมิตร"]]:
-		var button := Ui.button(part[1], func(): terms[part[0]] = not terms[part[0]], 36, 14)
+		var button := Ui.button(part[1], func(): terms[part[0]] = not terms[part[0]], 40, 14)
 		button.toggle_mode = true
 		button.set_pressed_no_signal(terms[part[0]])
 		flow.add_child(button)
@@ -219,4 +217,4 @@ func _choose(id: int) -> void:
 
 
 func _ask(text: String, wish: Dictionary) -> Button:
-	return Ui.button(text, func(): wished.emit(wish), 36, 14)
+	return Ui.button(text, func(): wished.emit(wish), 40, 14)

@@ -12,13 +12,15 @@ const Portrait := preload("res://portrait.gd")
 ## The most gods the world plays itself, by its size.
 const ROOM := [5, 8, 8]
 
+const LOOKS := [["รูปร่างหน้าตา", ["kin", "sex", "build", "look", "attire", "symbol"]], ["ธาตุและบุคลิก", ["element", "temper"]]]
+
 var name_box := LineEdit.new()
 var epithet_box := LineEdit.new()
 var race_box := OptionButton.new()
 var seed_box := LineEdit.new()
 var others_box := OptionButton.new()
 var lands_box := OptionButton.new()
-var people := Ui.label("", 15, true)
+var people := Ui.label("", 14, true)
 var mode := "create"
 var god_parts: Array[Control] = [] # hidden when the god already exists
 var world_parts: Array[Control] = [] # only for a new world
@@ -26,7 +28,7 @@ var heading := Ui.label("", 24)
 var start_button: Button
 var picks := {}
 var portrait := Portrait.new()
-var hint := Ui.label("", 15, true)
+var hint := Ui.label("", 14, true)
 var problem := Ui.label("", 15, true)
 var cancel_button: Button
 var fit: Ui.Fit
@@ -42,40 +44,32 @@ func _ready() -> void:
 		add_theme_constant_override("margin_" + side, 16)
 	var page := Ui.row(24)
 	portrait.custom_minimum_size = Vector2(240, 330)
-	portrait.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	hint.custom_minimum_size.x = 240
-	var left := Ui.column(10)
-	left.add_child(portrait)
-	left.add_child(hint)
-	page.add_child(left)
+	portrait.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	page.add_child(portrait)
 
-	var form := Ui.column(9)
+	var form := Ui.column(6)
 	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	form.add_child(heading)
-	var fields := GridContainer.new()
-	fields.columns = 4
-	fields.add_theme_constant_override("h_separation", 12)
-	fields.add_theme_constant_override("v_separation", 9)
 	name_box.placeholder_text = "เช่น อรุณา"
 	epithet_box.placeholder_text = "เช่น ผู้ปลุกฤดูใบไม้ผลิ"
 	for box: LineEdit in [name_box, epithet_box]:
 		box.max_length = 24
-	_field(fields, "ชื่อ", name_box)
-	_field(fields, "ฉายา", epithet_box)
-	for part: String in Text.AVATAR:
-		var box := OptionButton.new()
-		for choice in Text.AVATAR[part][1]:
-			box.add_item(choice[1])
-		box.item_selected.connect(func(_i: int): _refresh())
-		picks[part] = box
-		_field(fields, Text.AVATAR[part][0], box)
-	form.add_child(fields)
-	form.add_child(HSeparator.new())
-	form.add_child(Ui.label("ผู้คนของคุณ", 20))
-	var world_fields := GridContainer.new()
-	world_fields.columns = 4
-	world_fields.add_theme_constant_override("h_separation", 12)
-	world_fields.add_theme_constant_override("v_separation", 9)
+	var fields := _fields(form)
+	_field(fields, "ชื่อ", name_box, god_parts)
+	_field(fields, "ฉายา", epithet_box, god_parts)
+	for group: Array in LOOKS:
+		fields = _group(form, group[0])
+		for part: String in group[1]:
+			var box := OptionButton.new()
+			for choice in Text.AVATAR[part][1]:
+				box.add_item(choice[1])
+			box.item_selected.connect(func(_i: int): _refresh())
+			picks[part] = box
+			_field(fields, Text.AVATAR[part][0], box, god_parts)
+	form.add_child(hint)
+	god_parts.append(hint)
+	form.add_child(Ui.section("ผู้คนและโลก"))
+	var world_fields := _fields(form)
 	for race: String in Text.RACES:
 		race_box.add_item(Text.RACES[race])
 	seed_box.placeholder_text = "เว้นว่างเพื่อสุ่ม"
@@ -91,21 +85,25 @@ func _ready() -> void:
 	_make_room(1)
 	others_box.select(4)
 	race_box.item_selected.connect(func(_i: int): _refresh())
-	form.add_child(world_fields)
 	form.add_child(people)
 	var buttons := Ui.row(12)
 	cancel_button = Ui.button("กลับไปโลกเดิม", func(): cancelled.emit())
 	var shuffle := Ui.button("สุ่มรูปลักษณ์", _shuffle)
-	god_parts.append_array([left, fields, shuffle])
+	god_parts.append_array([portrait, shuffle])
 	buttons.alignment = BoxContainer.ALIGNMENT_END
+	problem.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for line: Label in [warning, problem]:
+		line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		buttons.add_child(line)
+	problem.modulate = Ui.ROSE
 	buttons.add_child(shuffle)
 	buttons.add_child(cancel_button)
-	start_button = Ui.button("", _create)
+	start_button = Ui.button("", _create, 48, 17, "Primary")
 	buttons.add_child(start_button)
 	page.add_child(form)
 	fit = Ui.Fit.new(page)
 	var sheet := Ui.column(9)
-	for part in [fit, problem, buttons, warning]:
+	for part in [fit, buttons]:
 		sheet.add_child(part)
 	add_child(Ui.panel(sheet, Control.SIZE_SHRINK_CENTER, Control.SIZE_SHRINK_CENTER))
 	_refresh()
@@ -124,9 +122,8 @@ func layout(space: Vector2) -> void:
 	var narrow := space.x < 1000
 	for box: Control in boxes:
 		box.custom_minimum_size.x = 140 if narrow else 210
-	portrait.custom_minimum_size.x = 170 if narrow else 240
-	hint.custom_minimum_size.x = portrait.custom_minimum_size.x
-	fit.limit = space.y - 180
+	portrait.custom_minimum_size = Vector2(170, 240) if narrow else Vector2(240, 340)
+	fit.limit = space.y - 120
 	fit.fit()
 
 
@@ -150,8 +147,26 @@ func open(new_mode: String, names: Array = []) -> void:
 	show()
 
 
+## A heading that belongs to the god, with room for fields below.
+func _group(to: Control, text: String) -> GridContainer:
+	var heading_ := Ui.section(text)
+	to.add_child(heading_)
+	god_parts.append(heading_)
+	return _fields(to)
+
+
+func _fields(to: Control) -> GridContainer:
+	var out := GridContainer.new()
+	out.columns = 4
+	out.add_theme_constant_override("h_separation", 12)
+	out.add_theme_constant_override("v_separation", 6)
+	to.add_child(out)
+	return out
+
+
 func _field(to: GridContainer, text: String, box: Control, group: Array[Control] = []) -> void:
 	var caption := Ui.label(text, 15)
+	caption.custom_minimum_size.x = 112
 	to.add_child(caption)
 	box.custom_minimum_size = Vector2(210, 40)
 	boxes.append(box)

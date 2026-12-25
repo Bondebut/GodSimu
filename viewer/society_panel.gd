@@ -1,6 +1,6 @@
-extends PanelContainer
-## Who governs the town and how each group feels about it, what a god can say in the
-## matter, and what people have learnt.
+extends VBoxContainer
+## Who governs the town and how each group feels about it, and what a god can say in
+## the matter.
 
 signal wished(wish: Dictionary)
 
@@ -14,35 +14,48 @@ var rule := Ui.label("", 15, true)
 var blocs: Array[Ui.Meter] = []
 var unrest := Ui.Meter.new("ความไม่พอใจ", Color("d9695f"), 90)
 var joy := Ui.Meter.new("ความสุขสบาย", Color("ffd76a"), 90)
-var figures := Ui.label("", 14, true)
-var word := Ui.label("", 14, true)
-var backs := Ui.grid(3, [])
+var cost := Ui.label("", 13, true)
+var guidance := Ui.column(6)
+var counsel := Ui.label("", 14, true)
+var backed := Ui.label("", 14, true)
+var levied := Ui.label("", 14, true)
+var counsels: GridContainer
+var backs: GridContainer
 var levies := Ui.row(6)
-var era := Ui.label("", 15, true)
-var arts := Ui.label("", 14, true)
-var near := Ui.Meter.new("", Color("7fb2f0"), 170)
 
 
 func _ready() -> void:
-	custom_minimum_size.x = 420
-	var box := Ui.column(6)
-	box.add_child(Ui.label("บ้านเมือง", 18))
-	box.add_child(rule)
+	add_theme_constant_override("separation", 6)
+	for part: Control in [Ui.section("ใครปกครอง"), rule, unrest, joy, Ui.section("กลุ่มในเมือง")]:
+		add_child(part)
 	for i in Text.BLOC_BY_NUMBER.size():
 		var meter := Ui.Meter.new(Text.BLOCS[Text.BLOC_BY_NUMBER[i]][0], Text.BLOC_COLORS[i], 90)
 		meter.value.custom_minimum_size.x = 130
 		meter.tooltip_text = Text.BLOCS[Text.BLOC_BY_NUMBER[i]][2]
 		blocs.append(meter)
-		box.add_child(meter)
-	for part in [unrest, joy, figures, HSeparator.new(), word, backs, levies, HSeparator.new(), era, near, arts]:
-		box.add_child(part)
-	for bloc: String in Text.BLOCS:
-		backs.add_child(_button("หนุน" + Text.BLOCS[bloc][0], {"do": "back", "bloc": bloc}))
-	backs.add_theme_constant_override("h_separation", 6)
-	backs.add_theme_constant_override("v_separation", 6)
+		add_child(meter)
+	counsels = _buttons(Text.POLICIES.keys().map(func(policy): return _button(Text.POLICIES[policy], {"do": "counsel", "policy": policy})))
+	backs = _buttons(Text.BLOCS.keys().map(func(bloc): return _button("หนุน" + Text.BLOCS[bloc][0], {"do": "back", "bloc": bloc})))
 	levies.add_child(_button("ขอให้ลดภาษี", {"do": "levy", "levy": -1}))
 	levies.add_child(_button("ขอให้เก็บภาษีหนักขึ้น", {"do": "levy", "levy": 1}))
-	add_child(box)
+	cost.modulate = Ui.FAINT
+	guidance.add_child(cost)
+	for part: Array in [["ชี้นำสภา: ควรเน้นเรื่องใด", counsel, counsels], ["หนุนหลังกลุ่ม", backed, backs], ["ภาษี", levied, levies]]:
+		guidance.add_child(Ui.section(part[0]))
+		part[1].modulate = Ui.GREEN
+		guidance.add_child(part[1])
+		guidance.add_child(part[2])
+	add_child(guidance)
+
+
+func _buttons(all: Array) -> GridContainer:
+	var out := GridContainer.new()
+	out.columns = 3
+	out.add_theme_constant_override("h_separation", 6)
+	out.add_theme_constant_override("v_separation", 6)
+	for button: Button in all:
+		out.add_child(button)
+	return out
 
 
 func _button(text: String, wish: Dictionary) -> Button:
@@ -55,8 +68,8 @@ func setup(scene: Dictionary, is_live: bool) -> void:
 	live = is_live
 	you = int(scene.you)
 	region = int(scene.region)
-	backs.visible = live
-	levies.visible = live
+	for part: Control in [cost, counsels, backs, levies]:
+		part.visible = live
 
 
 func show_frame(frame: Dictionary) -> void:
@@ -75,27 +88,19 @@ func show_frame(frame: Dictionary) -> void:
 		blocs[i].show_value(s.share[i], 500, "%d%% · %s" % [s.share[i] / 10, _mood(s.mood[i])] if s.share[i] > 0 else "ยังไม่มี")
 	unrest.show_value(s.unrest, 1000, "%d%%" % (s.unrest / 10))
 	joy.show_value(s.joy, 1000, "%d%%" % (s.joy / 10))
-	figures.text = "บุคคลสำคัญ: %s" % (", ".join(s.figures.map(func(f): return "%s (%s)" % [f.name, Text.CALLINGS[f.calling][0]])) if not s.figures.is_empty() else "ยังไม่มี")
 	var who := {"you": you, "globe": frame.globe}
-	var said: PackedStringArray = []
-	if s.has("backed"):
-		said.append("%sหนุนหลัง%s อีก %d วัน" % [Text.god(s.backed_by, who), Text.BLOCS[s.backed][0], s.back_days])
-	if s.has("levy"):
-		said.append("%sขอให้%s อีก %d วัน" % [Text.god(s.levy_by, who), "เก็บภาษีหนักขึ้น" if s.levy > 0 else "ลดภาษี", s.levy_days])
-	if live:
-		said.append("ใช้ศรัทธา 300 ต่อครั้ง ได้ผลแค่ไหนขึ้นกับอำนาจของคุณ (%d%%)" % (frame.god.authority / 10))
-	word.text = "\n".join(said)
-	word.visible = not said.is_empty()
-	var known: PackedStringArray = []
-	for i in s.arts.size():
-		if s.arts[i]:
-			known.append(Text.ARTS[i][0])
-	era.text = "%s · รู้แล้ว %d จาก %d วิชา%s" % [Text.ERAS[s.era], known.size(), Text.ARTS.size(), " · มีบ่อเวทมนตร์" if s.get("spring", false) else ""]
-	arts.text = ", ".join(known) if not known.is_empty() else "ผู้คนค้นพบวิชาเองจากงานที่ทำทุกวัน"
-	near.visible = s.has("near")
-	if near.visible:
-		near.caption.text = "ใกล้ค้นพบ: %s" % Text.ARTS[int(s.near) - 1][0]
-		near.show_value(s.near_by, 1000, "%d%%" % (s.near_by / 10))
+	var god: Dictionary = frame.god
+	cost.text = "ใช้ศรัทธา 300 ต่อครั้ง ได้ผลแค่ไหนขึ้นกับอำนาจของคุณ (%d%%)" % (god.authority / 10)
+	counsel.visible = god.has("counsel")
+	if counsel.visible:
+		counsel.text = "%sกำลังชี้นำให้%s อีก %d วัน" % [Text.god(god.get("counsel_by", 0), who), Text.POLICIES[god.counsel], god.counsel_days]
+	backed.visible = s.has("backed")
+	if backed.visible:
+		backed.text = "%sหนุนหลัง%s อีก %d วัน" % [Text.god(s.backed_by, who), Text.BLOCS[s.backed][0], s.back_days]
+	levied.visible = s.has("levy")
+	if levied.visible:
+		levied.text = "%sขอให้%s อีก %d วัน" % [Text.god(s.levy_by, who), "เก็บภาษีหนักขึ้น" if s.levy > 0 else "ลดภาษี", s.levy_days]
+	guidance.visible = live or counsel.visible or backed.visible or levied.visible
 
 
 func _mood(n: float) -> String:
