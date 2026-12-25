@@ -138,13 +138,13 @@ func _make_rain() -> void:
 
 
 func _make_drift() -> void:
-	drift.amount = 30 if OS.has_feature("mobile") else 90
-	drift.lifetime = 9
-	drift.preprocess = 9
+	drift.amount = 45 if OS.has_feature("mobile") else 130
+	drift.lifetime = 7
+	drift.preprocess = 7
 	drift.local_coords = false
 	drift.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	drift.emission_box_extents = Vector3(7, 1.5, 7)
-	drift.direction = Vector3(1, -0.45, 0.35)
+	drift.emission_box_extents = Vector3(4, 1.0, 4)
+	drift.direction = Vector3(1, -0.55, 0.35)
 	drift.spread = 14
 	drift.gravity = Vector3.ZERO
 	drift.initial_velocity_min = 0.25
@@ -152,7 +152,7 @@ func _make_drift() -> void:
 	drift.scale_amount_min = 0.6
 	drift.scale_amount_max = 1.2
 	var petal := QuadMesh.new()
-	petal.size = Vector2(0.05, 0.05)
+	petal.size = Vector2(0.085, 0.085)
 	var look := ShaderMaterial.new()
 	look.shader = preload("res://drift.gdshader")
 	petal.material = look
@@ -165,7 +165,11 @@ func _make_drift() -> void:
 func _show_drift() -> void:
 	var cold: bool = world._snow() > 0.3
 	drift.visible = eye.now_far < 18 and (cold or world.zone != "south" and world.month in [0, 1, 6, 7, 8])
-	drift.position = eye.now_spot + Vector3(0, 2.4, 0)
+	var over: Vector3 = eye.now_spot + Vector3(-1.2, 1.9, -0.4)
+	var jumped := drift.position.distance_to(over) > 5
+	drift.position = over
+	if jumped: # what was in the air stayed behind
+		drift.restart()
 	drift.mesh.material.set_shader_parameter("flake", cold)
 
 
