@@ -11,6 +11,9 @@ var camera := Camera3D.new()
 func _init() -> void:
 	stretch = true
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var over := CanvasItemMaterial.new() # what glows lies over what is behind as light
+	over.blend_mode = CanvasItemMaterial.BLEND_MODE_PREMULT_ALPHA
+	material = over
 	view.own_world_3d = true
 	view.transparent_bg = true
 	view.msaa_3d = Viewport.MSAA_4X
@@ -22,7 +25,7 @@ func _init() -> void:
 	view.add_child(camera)
 	var key := DirectionalLight3D.new()
 	key.basis = Basis.looking_at(Vector3(-0.6, -0.7, -0.8))
-	key.light_color = Color(1.0, 0.94, 0.84)
+	key.light_color = Color(1.0, 0.975, 0.93)
 	key.light_energy = 1.3
 	view.add_child(key)
 	var air := WorldEnvironment.new()
@@ -31,9 +34,8 @@ func _init() -> void:
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color("8fa3c0")
 	e.ambient_light_energy = 0.6
-	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	e.tonemap_exposure = 1.25
-	e.tonemap_white = 4.0
+	e.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	e.tonemap_exposure = 1.0
 	air.environment = e
 	view.add_child(air)
 	figure.rotation.y = 0.35

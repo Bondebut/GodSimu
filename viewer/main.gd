@@ -673,6 +673,7 @@ func _show(frame: Dictionary) -> void:
 	world.show_month(month, frame.drought)
 	effects.show_frame(frame)
 	herds.show_frame(frame)
+	world.life.show_people(int(frame.population))
 	var ruler: int = int(frame.globe.regions[int(scene.region)].ruler)
 	strip.show_frame(frame, scene, "ปีที่ %d %s%s" % [
 		day / int(scene.days_per_year) + 1, Text.SEASONS[month / 3], " วันที่ %d" % (day_of_year % 90 + 1) if live else "",
@@ -1196,7 +1197,7 @@ func _build_middle() -> void:
 	cheer.modulate = AimsPanel.GOLD
 	banner = Ui.panel(cheer_box, Control.SIZE_SHRINK_CENTER)
 	var frame := StyleBoxFlat.new()
-	frame.bg_color = Color(0.13, 0.11, 0.06, 0.95)
+	frame.bg_color = Color(0.10, 0.12, 0.24, 0.95)
 	frame.border_color = AimsPanel.GOLD
 	frame.set_border_width_all(2)
 	frame.set_corner_radius_all(10)

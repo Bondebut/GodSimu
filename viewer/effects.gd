@@ -44,6 +44,7 @@ var pitched := [] # what the camp was last put up for
 var blessed := []
 var dome := MeshInstance3D.new()
 var rain := CPUParticles3D.new()
+var drift := CPUParticles3D.new() # petals, leaves or snow on the wind
 var sparks := CPUParticles3D.new()
 var swords: Array[MeshInstance3D] = []
 var god: Node3D # who is appearing
@@ -79,6 +80,7 @@ func _ready() -> void:
 	dome.hide()
 	add_child(dome)
 	_make_rain()
+	_make_drift()
 	_make_sparks()
 	for side in 2:
 		var sword := Models.instance("sword")
@@ -135,6 +137,42 @@ func _make_rain() -> void:
 	add_child(rain)
 
 
+func _make_drift() -> void:
+	drift.amount = 45 if OS.has_feature("mobile") else 130
+	drift.lifetime = 7
+	drift.preprocess = 7
+	drift.local_coords = false
+	drift.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	drift.emission_box_extents = Vector3(4, 1.0, 4)
+	drift.direction = Vector3(1, -0.55, 0.35)
+	drift.spread = 14
+	drift.gravity = Vector3.ZERO
+	drift.initial_velocity_min = 0.25
+	drift.initial_velocity_max = 0.55
+	drift.scale_amount_min = 0.6
+	drift.scale_amount_max = 1.2
+	var petal := QuadMesh.new()
+	petal.size = Vector2(0.085, 0.085)
+	var look := ShaderMaterial.new()
+	look.shader = preload("res://drift.gdshader")
+	petal.material = look
+	drift.mesh = petal
+	drift.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(drift)
+
+
+## Only where one looks from close by, and in the months in which something falls.
+func _show_drift() -> void:
+	var cold: bool = world._snow() > 0.3
+	drift.visible = eye.now_far < 18 and (cold or world.zone != "south" and world.month in [0, 1, 6, 7, 8])
+	var over: Vector3 = eye.now_spot + Vector3(-1.2, 1.9, -0.4)
+	var jumped := drift.position.distance_to(over) > 5
+	drift.position = over
+	if jumped: # what was in the air stayed behind
+		drift.restart()
+	drift.mesh.material.set_shader_parameter("flake", cold)
+
+
 func _make_sparks() -> void:
 	sparks.amount = 40
 	sparks.lifetime = 0.5
@@ -157,6 +195,7 @@ func _make_sparks() -> void:
 func _process(delta: float) -> void:
 	clock += delta
 	marks.queue_redraw()
+	_show_drift()
 	if fighting > 0:
 		fighting = maxf(fighting - delta, 0)
 		_fight()
@@ -259,6 +298,7 @@ func appear(tile: int, power: String, who: Dictionary) -> void:
 	_dismiss()
 	god = Figure.new()
 	god.show_avatar(who)
+	god.go_out()
 	god.scale = Vector3.ONE * TALL / Figure.HIGH
 	god.position = world.tile_position(tile)
 	add_child(god)
@@ -289,6 +329,7 @@ func _show_god(delta: float) -> void:
 	var ground: float = maxf(world.land.height_at(god.position.x, god.position.z), 0)
 	god.position.y = ground + 0.35 + 0.08 * sin(clock * 2) - (1 - strong) * 0.5
 	god.fade(strong)
+	god.rotation.x = -0.24 # leans back, for one looks down on it
 	god.rotation.y = eye.now_turned # looks at whoever is watching
 	god_light.position = god.position + Vector3(0, 1.4, 0)
 	god_light.light_energy = 3.5 * strong

@@ -157,17 +157,16 @@ from PIL import ImageDraw
 Z = 1024
 im = Image.new("RGBA", (Z * 2, Z), (90, 90, 90, 0))
 d = ImageDraw.Draw(im)
-for k in range(430):
-    r = Z * .43 * rng.random() ** .6
+for k in range(620):  # round at the edge, with single leaves standing out
+    r = Z * .40 * rng.random() ** .5 * (1 + (rng.random() < .12) * .16)
     a = rng.random() * 2 * np.pi
     c = np.array([Z / 2 + np.cos(a) * r, Z / 2 + np.sin(a) * r])
-    w = a + rng.normal(0, .9)
+    w = a + rng.normal(0, .8)
     along, side = np.array([np.cos(w), np.sin(w)]), np.array([-np.sin(w), np.cos(w)])
-    L = Z * rng.uniform(.045, .075)
-    light = 90 + 130 * k / 430 + rng.normal(0, 18)
-    tip = [c + along * L * t + side * s * L * .42 * np.sin(np.pi * (t * .5 + .5)) ** .8 for t, s in [(-1, 0), (-.5, 1), (0, 1.1), (.5, .8), (1, 0), (.5, -.8), (0, -1.1), (-.5, -1)]]
+    L = Z * rng.uniform(.038, .062)
+    light = 70 + 145 * k / 620 + rng.normal(0, 26)
+    tip = [c + along * L * t + side * s * L * .55 * np.sin(np.pi * (t * .5 + .5)) ** .8 for t, s in [(-1, 0), (-.5, 1), (0, 1.1), (.5, .8), (1, 0), (.5, -.8), (0, -1.1), (-.5, -1)]]
     d.polygon([tuple(p) for p in tip], fill=(int(np.clip(light, 40, 250)),) * 3 + (255,))
-    d.line([tuple(c - along * L), tuple(c + along * L)], fill=(int(np.clip(light * .8, 30, 250)),) * 3 + (255,), width=3)
 X = Z + Z / 2
 d.line([(X, 0), (X, Z * .95)], fill=(95, 80, 66, 255), width=14)
 for k in range(15):  # twigs, from the trunk outwards
@@ -182,8 +181,88 @@ for k in range(15):  # twigs, from the trunk outwards
             p = (X + s * reach * t, y0 + reach * .62 * t)
             for q in (-1, 1):
                 w = np.arctan2(.62, s) + q * rng.uniform(.45, .95)
-                L = Z * .042 * rng.uniform(.8, 1.2)
+                L = Z * .05 * rng.uniform(.8, 1.2)
                 g = int(np.clip(95 + 110 * t + rng.normal(0, 25), 40, 250))
-                d.line([p, (p[0] + np.cos(w) * L, p[1] + np.sin(w) * L)], fill=(g, g, g, 255), width=5)
+                d.line([p, (p[0] + np.cos(w) * L, p[1] + np.sin(w) * L)], fill=(g, g, g, 255), width=9)
 im = im.resize((512, 256), Image.LANCZOS)
 im.save(os.path.join(sys.argv[1], "leaves.png"))
+
+# --- Blades: a tuft of grass on the left, a row of corn on the right, which repeats ------------
+
+Z = 1024
+im = Image.new("RGBA", (Z * 2, Z), (120, 120, 120, 0))
+d = ImageDraw.Draw(im)
+for k in range(90):
+    x = Z / 2 + rng.normal(0, Z * .11)
+    lean = (x - Z / 2) * rng.uniform(.6, 1.7) + rng.normal(0, 60)
+    high = Z * rng.uniform(.45, .93) * (1 - abs(x - Z / 2) / Z)
+    g = int(np.clip(130 + 80 * k / 90 + rng.normal(0, 18), 60, 250))
+    left, right = [], []
+    for j in range(9):
+        t = j / 8
+        px, py, w = x + lean * t * t, Z - high * t * (1 - .12 * t), 13 * (1 - t) ** .7
+        left.append((px - w, py)); right.append((px + w, py))
+    d.polygon(left + right[::-1], fill=(g, g, g, 255))
+for k in range(64):
+    x = Z + (k + rng.random()) / 64 * Z
+    top = Z * rng.uniform(.06, .50)
+    g = int(np.clip(125 + 85 * rng.random(), 60, 250))
+    lean = rng.normal(0, 22)
+    for shift in (-Z, 0, Z):  # so that its ends meet
+        if Z - 60 < x + shift < 2 * Z + 60:
+            at = x + shift
+            d.line([(max(at, Z), Z), (max(at + lean, Z), top + 120)], fill=(int(g * .75),) * 3 + (255,), width=11)
+            for j in range(9):
+                y0 = top + j * 17
+                for s in (-1, 1):
+                    c = np.array([at + lean + s * 9, y0])
+                    if c[0] - 14 > Z: d.ellipse([c[0] - 9, c[1] - 14, c[0] + 9, c[1] + 14], fill=(int(np.clip(g + rng.normal(15, 14), 60, 255)),) * 3 + (255,))
+im.resize((512, 256), Image.LANCZOS).save(os.path.join(sys.argv[1], "blades.png"))
+
+# --- Faces: a woman's and a man's, each with its paint and then the coloured part of its eyes ---
+
+Z = 1024
+sheet = Image.new("RGBA", (Z * 4, Z), (0, 0, 0, 0))
+for who in (0, 1):
+    paint = Image.new("RGBA", (Z, Z), (74, 44, 46, 0)); iris = Image.new("RGBA", (Z, Z), (255, 255, 255, 0))
+    d, e = ImageDraw.Draw(paint), ImageDraw.Draw(iris)
+    ink = (62, 36, 44, 255)
+    wide, high = (118, 128) if who == 0 else (112, 88)  # half of an eye
+    for s in (-1, 1):
+        cx, cy = Z / 2 + s * 212, Z * .560
+        P = lambda pts: [(cx + s * x * wide, cy + y * high) for x, y in pts]
+        up = [(np.cos(t) * -1.0, -.62 * np.sin(t) ** .8 - .30 * np.sin(t) * (np.cos(t) < 0) * abs(np.cos(t)) ** .5 - .16 * (1 - np.cos(t)) * .5) for t in np.linspace(0, np.pi, 24)]
+        low = [(np.cos(t), .60 * np.sin(t) ** .8 - .16 * (1 + np.cos(t)) * .5) for t in np.linspace(0, np.pi, 24)]
+        d.polygon(P(up + low), fill=(255, 252, 250, 255))
+        # The eye itself, taller than it is wide.
+        r, h = wide * .60, high * .74
+        x0, y0 = cx - s * 6, cy - high * .06
+        mask = Image.new("L", (Z, Z), 0); ImageDraw.Draw(mask).polygon(P(up + low), fill=255)
+        ball_ = Image.new("RGBA", (Z, Z), (0, 0, 0, 0)); b = ImageDraw.Draw(ball_)
+        for k in range(60):  # dark above, bright below
+            t = k / 59; g = int(95 + 160 * t ** 1.3)
+            y1 = y0 - h + 2 * h * t; half = r * np.sqrt(max(0, 1 - (2 * t - 1) ** 2))
+            b.rectangle([x0 - half, y1, x0 + half, y1 + 2 * h / 59 + 1], fill=(g, g, g, 255))
+        b.ellipse([x0 - r * .42, y0 - h * .45, x0 + r * .42, y0 + h * .40], fill=(38, 38, 38, 255))
+        b.arc([x0 - r, y0 - h, x0 + r, y0 + h], 0, 360, fill=(40, 40, 40, 255), width=9)
+        iris.paste(ball_, (0, 0), Image.fromarray(np.minimum(np.array(mask), np.array(ball_)[..., 3])))
+        for px, py, q in ((-.34, -.42, .30), (.36, .34, .15)):  # lights
+            d2 = [x0 + px * r - q * r, y0 + py * h - q * h, x0 + px * r + q * r, y0 + py * h + q * h]
+            e.ellipse(d2, fill=(255, 255, 255, 0)); d.ellipse(d2, fill=(255, 255, 255, 255))
+        d.line(P(up), fill=ink, width=26 if who == 0 else 20, joint="curve")  # lashes
+        for x, y, w, z_ in ((.80, -.48, 1.24, -.66), (.88, -.30, 1.28, -.34)) if who == 0 else ((.86, -.36, 1.14, -.46),):
+            d.polygon(P([(x - .30, y - .10), (w, z_), (x + .04, y + .24)]), fill=ink)
+        d.line(P(low[4:17]), fill=(120, 74, 76, 255), width=6, joint="curve")
+        brow = [(-.85, -1.28), (-.2, -1.50), (.5, -1.50), (1.1, -1.26)] if who == 0 else [(-.95, -1.32), (-.2, -1.62), (.5, -1.74), (1.2, -1.52)]
+        d.line(P(brow), fill=(96, 60, 52, 255), width=13 if who == 0 else 24, joint="curve")
+        if who == 0:
+            blush = Image.new("L", (Z, Z), 0); ImageDraw.Draw(blush).ellipse([cx + s * 40 - 90, cy + 118, cx + s * 40 + 90, cy + 190], fill=90)
+            from PIL import ImageFilter
+            blush = np.array(blush.filter(ImageFilter.GaussianBlur(26)))
+            a = np.array(paint); free = a[..., 3] == 0; a[free] = np.dstack([np.full_like(blush, 238), np.full_like(blush, 120), np.full_like(blush, 112), blush])[free]
+            paint = Image.fromarray(a); d = ImageDraw.Draw(paint)
+    m = Z / 2
+    d.line([(m - 46, Z * .812), (m - 16, Z * .826), (m + 16, Z * .826), (m + 46, Z * .812)], fill=(168, 74, 74, 255), width=11 if who == 0 else 9, joint="curve")
+    d.line([(m - 4, Z * .716), (m + 8, Z * .728)], fill=(196, 126, 108, 255), width=8)
+    sheet.paste(paint, (Z * 2 * who, 0)); sheet.paste(iris, (Z * (2 * who + 1), 0))
+sheet.resize((2048, 512), Image.LANCZOS).save(os.path.join(sys.argv[1], "face.png"))

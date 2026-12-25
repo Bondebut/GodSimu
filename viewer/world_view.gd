@@ -6,6 +6,7 @@ extends Node3D
 const Text := preload("res://text.gd")
 const Models := preload("res://models.gd")
 const Land := preload("res://land.gd")
+const Life := preload("res://life.gd")
 const GRASS := 1
 const FOREST := 2
 const MOUNTAIN := 3
@@ -22,8 +23,8 @@ const LAND_TINT: Array[Color] = [
 	Color(1, 1, 1), Color(1, 1, 1), Color(1, 1, 1),
 ]
 # Leaves are of a colour between two, by month.
-const SPRING: Array[Color] = [Color("7f9a3c"), Color("9db04e")]
-const SUMMER: Array[Color] = [Color("4b6a27"), Color("6d8636")]
+const SPRING: Array[Color] = [Color("7fbf55"), Color("f0a8c0")]
+const SUMMER: Array[Color] = [Color("559450"), Color("8eb454")]
 const LATE: Array[Color] = [Color("8a7f2c"), Color("b08a30")]
 const AUTUMN: Array[Color] = [Color("a8481c"), Color("cf9a2c")]
 const WINTER: Array[Color] = [Color("5c4a36"), Color("74604a")]
@@ -54,6 +55,7 @@ const STYLES: Array[String] = ["elf", "dwarf", "orc", "lizardfolk", "insectoid"]
 const RUINS: Array[String] = ["ruin_wall", "ruin_columns", "ruin_stones"]
 const RELIC := "ruin_monument" # what a great town leaves behind
 const RUIN_LOOK := 3 # tens
+const CORN_LOOK := 2
 const BUILDING_LOOK := 10000
 const SMOKING := {"smithy": Vector3(-0.16, 0.6, -0.17), "smelter": Vector3(-0.14, 0.66, -0.1), "kiln": Vector3(-0.1, 0.56, -0.06)}
 const CHUNK := 8 # tiles along each side
@@ -72,6 +74,7 @@ var camp := -1 # where soldiers have cut down the trees for their tents
 var relics := {} # tiles in the middle of the ruins of a great town
 var land := Land.new()
 var around := Node3D.new() # the forest beyond the region
+var life := Life.new()
 
 var across := 0 # chunks
 var chunks: Array[Node3D] = []
@@ -82,6 +85,7 @@ var waiting := false # whether any chunk is stale
 func _ready() -> void:
 	add_child(land)
 	add_child(around)
+	add_child(life)
 
 
 func setup(scene: Dictionary) -> void:
@@ -105,6 +109,7 @@ func setup(scene: Dictionary) -> void:
 	stale.resize(count)
 	land.setup(self, scene)
 	_plant_around()
+	life.setup(self)
 	_show_season()
 	_refresh()
 
@@ -212,6 +217,7 @@ func _show_season() -> void:
 	if drought:
 		tint *= Color(1.15, 0.92, 0.7)
 	land.show_season(tint, CROP_TINT[month])
+	Models.show_season(tint, CROP_TINT[month])
 	RenderingServer.global_shader_parameter_set("snow", _snow())
 	var warm := zone == "south" # where leaves neither turn nor fall
 	for k in 2:
@@ -245,6 +251,11 @@ func _build(chunk: int) -> void:
 		some.assign(places[key])
 		if key in TREES:
 			_plant(node, key, some)
+		elif key == "corn" or key.begins_with("meadow"):
+			var low := Models.many(key, some)
+			low.visibility_range_end = NEAR * (1.6 if key == "corn" else 1.1) * (0.5 if OS.has_feature("mobile") else 1.0)
+			low.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.add_child(low)
 		else:
 			node.add_child(Models.many(key, some))
 
@@ -295,6 +306,10 @@ func _fill(node: Node3D, i: int, places: Dictionary) -> void:
 		return
 	var trees := look % 10
 	var hashed := hash(i)
+	if look / 10 == CORN_LOOK and _dry(x, y):
+		_stand(places, "corn", node, x, y)
+	elif look < 10 and int(biomes[i]) == GRASS and hashed / 11 % 10 < 7:
+		_stand(places, "meadow_%d" % (hashed / 110 % 4 + 1), node, x, y, hashed / 7 % 4 * PI / 2)
 	if is_ruin(i):
 		if relics.has(i):
 			_stand(places, RELIC, node, x, y)
@@ -304,6 +319,14 @@ func _fill(node: Node3D, i: int, places: Dictionary) -> void:
 	if camp >= 0 and (Vector2i(x, y) - Vector2i(camp % width, camp / width)).length() < 2.5:
 		return
 	_grow(places, node, i, x, y, trees)
+
+
+## Whether no corner of a tile lies in the river.
+func _dry(x: int, y: int) -> bool:
+	for by: Vector2 in [Vector2(-0.45, -0.45), Vector2(0.45, -0.45), Vector2(-0.45, 0.45), Vector2(0.45, 0.45)]:
+		if land.height_at(x + by.x, y + by.y) < -0.03:
+			return false
+	return true
 
 
 func _grow(places: Dictionary, node: Node3D, seed_: int, x: int, y: int, trees: int) -> void:
