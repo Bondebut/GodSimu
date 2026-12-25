@@ -3,7 +3,7 @@ extends Node2D
 ## wanders about on land nobody uses, and the beasts of prey are never far from them.
 
 const ART := {
-	"temperate": [preload("res://art/deer.svg"), preload("res://art/deer_graze.svg"), preload("res://art/wolf.svg")],
+	"temperate": ["deer", "deer_graze", "wolf"],
 	"south": [preload("res://art/antelope.svg"), preload("res://art/antelope_graze.svg"), preload("res://art/lion.svg")],
 	"north": [preload("res://art/reindeer.svg"), preload("res://art/reindeer_graze.svg"), preload("res://art/snow_wolf.svg")],
 }
@@ -46,6 +46,7 @@ class Beast:
 
 
 func setup() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	art = ART[world.zone]
 	open.clear()
 	homes.clear()
@@ -200,7 +201,17 @@ func _walk(beast: Beast, time: float) -> void:
 func _draw() -> void:
 	beasts.sort_custom(func(a: Beast, b: Beast): return a.at.y < b.at.y)
 	for beast in beasts:
-		var picture: Texture2D = art[2] if beast.hunter else art[1] if beast.grazing else art[0]
+		var kind = art[2] if beast.hunter else art[1] if beast.grazing else art[0]
+		if kind is String: # rendered from a model
+			var own: Array = world.real[kind]
+			var big: Vector2 = own[0].get_size() / world.SHARP
+			var foot: Vector2 = own[1] / world.SHARP
+			if beast.left:
+				draw_texture_rect(own[0], Rect2(beast.at - Vector2(big.x - foot.x, foot.y), Vector2(-big.x, big.y)), false)
+			else:
+				draw_texture_rect(own[0], Rect2(beast.at - foot, big), false)
+			continue
+		var picture: Texture2D = kind
 		var size := picture.get_size() * SCALE
 		# A negative width turns it around.
 		draw_texture_rect(picture, Rect2(beast.at - Vector2(size.x / 2, size.y - 1), Vector2(-size.x if beast.left else size.x, size.y)), false)

@@ -35,17 +35,18 @@ const CROP_TINT: Array[Color] = [
 
 const SNOW_BY_MONTH: Array[float] = [0.1, 0, 0, 0, 0, 0, 0, 0, 0.05, 0.45, 0.75, 0.45]
 
-const TILES := {
-	"grass": preload("res://art/grass.svg"), "woods": preload("res://art/woods.svg"),
-	"water": preload("res://art/water.svg"), "rock": preload("res://art/rock.svg"),
-	"plough": preload("res://art/plough.svg"), "field": preload("res://art/field.svg"),
-	"sea": preload("res://art/sea.svg"), "desert": preload("res://art/desert.svg"),
-	"swamp": preload("res://art/swamp.svg"), "tundra": preload("res://art/tundra.svg"),
-}
-const SNOW := preload("res://art/snow.svg")
-const CROP := preload("res://art/crop.svg")
-const PINE := preload("res://art/tree.svg")
-const OAK := preload("res://art/tree_round.svg")
+## Rendered from models by art/models.py, SHARP times as large as they are on the map.
+const REAL := "res://art/real/"
+const SHARP := 3.0
+const OAKS: Array[String] = ["oak_1", "oak_2", "oak_3", "oak_4"]
+const PINES: Array[String] = ["pine_1", "pine_2", "pine_3"]
+const HOUSES: Array[String] = ["house_1", "house_2", "house_3", "house_4", "house_5"]
+## Where houses stand on a tile, from the back to the front, and which are built first.
+const PLOTS: Array[Vector3] = [
+	Vector3(-0.34, -0.34, 7), Vector3(-0.02, -0.36, 3), Vector3(-0.33, -0.01, 4), Vector3(0.31, -0.33, 8), Vector3(0.0, 0.0, 0),
+	Vector3(-0.35, 0.33, 9), Vector3(0.33, 0.01, 1), Vector3(-0.01, 0.34, 2), Vector3(0.2, 0.2, 5), Vector3(0.37, 0.36, 6),
+]
+const GROVE: Array[Vector2] = [Vector2(-0.27, -0.25), Vector2(0.24, -0.28), Vector2(-0.02, 0.02), Vector2(-0.24, 0.27), Vector2(0.28, 0.25)]
 const HOUSE := preload("res://art/house.svg")
 ## What each people builds its own way. Whoever is not here builds as humans do.
 const STYLES := {
@@ -77,12 +78,11 @@ const AFTER_WONDERS := 25
 const RUINS: Array[Texture2D] = [preload("res://art/ruin_wall.svg"), preload("res://art/ruin_columns.svg"), preload("res://art/ruin_stones.svg")]
 const RELIC := preload("res://art/ruin_monument.svg") # what a great town leaves behind
 const RUIN_LOOK := 3 # tens
-## The ground that shows around buildings where it is not grass.
-const BARE := {DESERT: "desert", TUNDRA: "tundra"}
 const BUILDING_LOOK := 10000
+const SHEET := 2048 # pixels across the atlas
+const GAP := 8 # around each picture, so that small copies do not run into each other
 const CHUNK := 8 # tiles along each side
 const CHUNKS_PER_FRAME := 6
-const PEAK := preload("res://art/peak.svg")
 
 var width := 0
 var height := 0
@@ -96,41 +96,52 @@ var style := {} # of STYLES, for the people who live here
 var relics := {} # tiles in the middle of the ruins of a great town
 
 var across := 0 # chunks
-var grounds: Array[Node2D] = []
-var things: Array[Node2D] = [] # above every ground
+var land := preload("res://land.gd").new()
+var things: Array[Node2D] = [] # above the ground
 var stale := PackedByteArray() # by chunk
 var waiting := false # whether any chunk is stale
 var atlas: ImageTexture
 var places := {} # where each texture lies in the atlas
+var real := {} # the rendered pictures by name: [texture, where its foot is]
 
 
 func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var feet: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(REAL + "sprites.json"))
+	for key: String in feet:
+		real[key] = [load(REAL + key + ".png"), Vector2(feet[key][0], feet[key][1])]
 	_pack()
+	add_child(land)
 
 
 ## Puts every picture into one texture, so that a chunk is one thing to draw.
 func _pack() -> void:
-	var pictures: Array[Texture2D] = [SNOW, CROP, PINE, OAK, HOUSE, PEAK, RELIC]
+	var pictures: Array[Texture2D] = [HOUSE, RELIC]
 	pictures.append_array(RUINS)
-	pictures.append_array(TILES.values())
 	pictures.append_array(BUILDINGS.slice(1))
 	for own: Dictionary in STYLES.values():
 		pictures.append_array(own.values())
-	var at := Vector2i(2, 2)
+	for own: Array in real.values():
+		pictures.append(own[0])
+	var at := Vector2i(GAP, GAP)
 	var row := 0
 	for picture in pictures:
 		var size := Vector2i(picture.get_size())
-		if at.x + size.x + 2 > 512:
-			at = Vector2i(2, at.y + row + 4)
+		if at.x + size.x + GAP > SHEET:
+			at = Vector2i(GAP, at.y + row + GAP * 2)
 			row = 0
 		places[picture] = Rect2(at, size)
-		at.x += size.x + 4
+		at.x += size.x + GAP * 2
 		row = maxi(row, size.y)
-	var sheet := Image.create_empty(512, at.y + row + 2, false, Image.FORMAT_RGBA8)
+	var sheet := Image.create_empty(SHEET, at.y + row + GAP, false, Image.FORMAT_RGBA8)
 	for picture in pictures:
 		var image := picture.get_image()
+		image.decompress()
 		image.convert(Image.FORMAT_RGBA8)
+		image.clear_mipmaps()
+		image.fix_alpha_edges()
 		sheet.blit_rect(image, Rect2i(Vector2i.ZERO, image.get_size()), Vector2i(places[picture].position))
+	sheet.generate_mipmaps()
 	atlas = ImageTexture.create_from_image(sheet)
 
 
@@ -146,12 +157,13 @@ func setup(replay: Dictionary) -> void:
 	relics = {}
 	across = ceili(width / float(CHUNK))
 	var count := across * ceili(height / float(CHUNK))
-	if grounds.size() != count:
-		for old in grounds + things:
+	if things.size() != count:
+		for old in things:
 			old.queue_free()
-		grounds = _layer(count, _draw_ground)
 		things = _layer(count, _draw_things)
 		stale.resize(count)
+	land.setup(self)
+	_show_season()
 	_redraw_all()
 
 
@@ -169,17 +181,25 @@ func _layer(count: int, draw: Callable) -> Array[Node2D]:
 func _redraw_all() -> void:
 	stale.fill(0)
 	waiting = false
-	for node in grounds + things:
+	for node in things:
 		node.queue_redraw()
 
 
 ## Applies a frame's changed tiles: index, look, index, look...
 func apply(changes: Array) -> void:
+	var dug := false # whether a mountain has changed shape
 	for i in range(0, changes.size(), 2):
 		var tile := int(changes[i])
+		var rock := int(biomes[tile]) == MOUNTAIN and (looks[tile] >= 100) != (int(changes[i + 1]) >= 100)
 		looks[tile] = int(changes[i + 1])
+		land.show_tile(tile)
+		if rock:
+			dug = true
 		stale[tile / width / CHUNK * across + tile % width / CHUNK] = 1
 		waiting = true
+	if dug:
+		land.raise()
+		_redraw_all()
 
 
 ## Marks the middle of every ruin on this land that was a great town once.
@@ -195,6 +215,7 @@ func show_month(new_month: int, in_drought: bool) -> void:
 	if month != new_month or drought != in_drought:
 		month = new_month
 		drought = in_drought
+		_show_season()
 		stale.fill(1)
 		waiting = true
 
@@ -211,7 +232,6 @@ func _process(_delta: float) -> void:
 		waiting = true
 		if view.intersects(_chunk_rect(i)):
 			stale[i] = 0
-			grounds[i].queue_redraw()
 			things[i].queue_redraw()
 			left -= 1
 			if left == 0:
@@ -257,12 +277,11 @@ func village_position() -> Vector2:
 	return tile_position(centre)
 
 
-func _draw_ground(chunk: int) -> void:
-	var land := LAND_TINT[month]
+func _show_season() -> void:
+	var tint := LAND_TINT[month]
 	if drought:
-		land *= Color(1.15, 0.92, 0.7)
-	for i in _tiles_of(chunk):
-		_draw_tile(grounds[chunk], i, land)
+		tint *= Color(1.15, 0.92, 0.7)
+	land.show_season(tint, CROP_TINT[month], _snow())
 
 
 func _paint(on: Node2D, picture: Texture2D, box: Rect2, tint := Color.WHITE) -> void:
@@ -273,32 +292,10 @@ func _put(on: Node2D, picture: Texture2D, at: Vector2, tint := Color.WHITE) -> v
 	_paint(on, picture, Rect2(at, places[picture].size), tint)
 
 
-func _draw_tile(on: Node2D, i: int, land: Color) -> void:
-	var at := tile_position(i) - Vector2(33, 17)
-	var look := looks[i]
-	var kind := look % 100 / 10
-	if look >= BUILDING_LOOK and int(biomes[i]) == MOUNTAIN:
-		_put(on, TILES.rock, at)
-	elif look >= 100:
-		_put(on, TILES[BARE.get(int(biomes[i]), "grass")], at, land)
-	elif kind == 2:
-		_put(on, TILES.field, at)
-		_put(on, CROP, at, CROP_TINT[month])
-	elif kind == 1:
-		_put(on, TILES.plough, at, land.lerp(Color.WHITE, 0.4))
-	else:
-		match int(biomes[i]):
-			GRASS: _put(on, TILES.grass, at, land)
-			FOREST: _put(on, TILES.woods, at, land)
-			MOUNTAIN: _put(on, TILES.rock, at)
-			SEA: _put(on, TILES.sea, at)
-			DESERT: _put(on, TILES.desert, at)
-			SWAMP: _put(on, TILES.swamp, at, land)
-			TUNDRA: _put(on, TILES.tundra, at, land)
-			_: _put(on, TILES.water, at)
-	var snow := _snow()
-	if snow > 0 and not int(biomes[i]) in [0, SEA]:
-		_put(on, SNOW, at, Color(1, 1, 1, snow))
+## Draws a rendered picture with its foot at a point of the map.
+func _stand(on: Node2D, key: String, at: Vector2, size := 1.0, tint := Color.WHITE) -> void:
+	var own: Array = real[key]
+	_paint(on, own[0], Rect2(at - own[1] * size / SHARP, places[own[0]].size * size / SHARP), tint)
 
 
 ## The south hardly sees any, and the north has more of it.
@@ -322,18 +319,25 @@ func _draw_thing(on: Node2D, i: int) -> void:
 		if kind >= WONDERS and kind < AFTER_WONDERS:
 			_put(on, BUILDINGS[kind], at - Vector2(48, 92))
 		else:
-			_paint(on, style.get(Text.BUILDING_BY_NUMBER[kind], BUILDINGS[kind]), Rect2(at - Vector2(31, 42), Vector2(62, 60)))
+			var key: String = Text.BUILDING_BY_NUMBER[kind]
+			if real.has(key) and not style.has(key):
+				_stand(on, key, at)
+			else:
+				_paint(on, style.get(key, BUILDINGS[kind]), Rect2(at - Vector2(31, 42), Vector2(62, 60)))
 		return
 	if look >= 100:
-		var houses := look / 100
-		for n in houses:
-			# Two rows of five, back to front.
-			var spot := Vector2(n % 5 - 2, n / 5 * 1.0 - 0.5)
-			var offset := Vector2((spot.x - spot.y * 2) * 9.6, (spot.x + spot.y * 2) * 4.8)
-			_paint(on, style.get("house", HOUSE), Rect2(at + offset - Vector2(8, 13), Vector2(16, 17.5)))
+		for n in PLOTS.size():
+			var plot := PLOTS[n]
+			if plot.z >= look / 100:
+				continue
+			var h := hash(i * 16 + n)
+			var spot := at + _on_tile(plot.x + (h % 7 - 3) * 0.012, plot.y + (h / 7 % 7 - 3) * 0.012)
+			if style.has("house"):
+				_paint(on, style.house, Rect2(spot - Vector2(8, 13), Vector2(16, 17.5)))
+			else:
+				_stand(on, HOUSES[h / 49 % HOUSES.size()], spot, 1.12)
 		return
 	if int(biomes[i]) == MOUNTAIN:
-		_put(on, PEAK, at - Vector2(33, 42))
 		return
 	var trees := look % 10
 	var hashed := hash(i)
@@ -346,10 +350,20 @@ func _draw_thing(on: Node2D, i: int) -> void:
 	if trees == 0:
 		return
 	var count := (trees + 1) / 2
-	for n in count:
-		var h := hashed >> (n * 5)
-		var offset := Vector2((h & 31) - 16, ((h >> 3) & 7) - 5 + n * 2)
-		var size := Vector2(22, 34) * (0.62 + 0.045 * trees)
-		var pine := (h & 3) == 0
-		var tint := Color.WHITE if pine else LEAF_TINT[month]
-		_paint(on, PINE if pine else OAK, Rect2(at + offset - size * Vector2(0.5, 0.92), size), tint)
+	for n in GROVE.size():
+		if (n * 3 + hashed) % GROVE.size() >= count:
+			continue
+		var h := hash(i * 16 + n)
+		var spot := at + _on_tile(GROVE[n].x + (h % 17 - 8) * 0.022, GROVE[n].y + (h / 17 % 17 - 8) * 0.022)
+		if land.hides(spot):
+			continue
+		var size := (0.8 + 0.05 * trees) * (0.85 + (h / 289 % 7) * 0.05)
+		if h / 2023 % 4 == 0:
+			_stand(on, PINES[h / 8092 % PINES.size()], spot, size)
+		else:
+			_stand(on, OAKS[h / 8092 % OAKS.size()], spot, size, LEAF_TINT[month])
+
+
+## A step on the map for one counted in tiles.
+func _on_tile(x: float, y: float) -> Vector2:
+	return Vector2(x - y, x + y) * HALF

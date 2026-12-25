@@ -6,7 +6,6 @@ const Avatar := preload("res://avatar.gd")
 const Ui := preload("res://ui.gd")
 const Text := preload("res://text.gd")
 const Flag := preload("res://flag.gd")
-const SHRINE := preload("res://art/shrine.svg")
 const TENT := preload("res://art/tent.svg")
 const SOLDIER := preload("res://art/soldier.svg")
 const APPEAR := 3.0 # seconds
@@ -52,6 +51,7 @@ func _process(delta: float) -> void:
 
 
 func setup(new_scene: Dictionary) -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	scene = new_scene
 	centre = Vector2i(int(scene.centre_x), int(scene.centre_y))
 	reach = scene.reach
@@ -105,7 +105,9 @@ func _draw() -> void:
 		return
 	for site in sites:
 		if world.looks[int(site)] < world.BUILDING_LOOK:
-			draw_texture(SHRINE, world.tile_position(int(site)) - Vector2(31, 42))
+			var own: Array = world.real.shrine
+			var at: Vector2 = world.tile_position(int(site)) - own[1] / world.SHARP
+			draw_texture_rect(own[0], Rect2(at, own[0].get_size() / world.SHARP), false)
 	for tile: int in ruins:
 		if world.is_ruin(tile):
 			_draw_name(world.tile_position(tile) + Vector2(0, 36), ruins[tile])
