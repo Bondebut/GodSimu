@@ -7,15 +7,17 @@ signal picked(region: int)
 const Text := preload("res://text.gd")
 const Flag := preload("res://flag.gd")
 const SEA := Color("2c5f82")
-const LAND: Array[Color] = [Color("3f7fae"), Color("8fb573"), Color("5c8f58"), Color("8b8f98"),
-	SEA, Color("dcc484"), Color("6f8558"), Color("aeb596"),
+const WATER := [0, 4] # river and sea, among the kinds of land
+const LAND: Array[Color] = [SEA, Color("7f8f4c"), Color("3f5c2c"), Color("7d7468"),
+	SEA, Color("c9ad76"), Color("56653a"), Color("b9bdb0"),
 ]
+const HIGH: Array[float] = [0.0, 0.3, 0.36, 1.0, 0.0, 0.32, 0.27, 0.33]
 const REGION_TILES := 64.0
 ## Where each continent lies on the chart, in regions, by how many there are.
 const GAP := 0.5
 const CHART := [[], [Vector2(0, 0)], [Vector2(0, 0), Vector2(1, 0)], [Vector2(0, 0), Vector2(1, 0), Vector2(0.5, 1)]]
 
-var texture: ImageTexture
+var reliefs: Array[ColorRect] = [] # a continent each, under everything that is drawn
 var cols := 1
 var rows := 1
 var span := 1 # columns of a continent
@@ -37,12 +39,47 @@ func setup(scene: Dictionary) -> void:
 	on_screen = int(scene.region)
 	chosen = on_screen
 	var across: int = scene.land.size() / (rows * cols * 16) * cols
-	var image := Image.create(across, rows * 16, false, Image.FORMAT_RGB8)
-	for i in scene.land.size():
-		image.set_pixel(i % across, i / across, LAND[int(scene.land[i])])
-	texture = ImageTexture.create_from_image(image)
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	for old in reliefs:
+		old.queue_free()
+	reliefs.clear()
+	var wide := across / lands
+	for land in lands:
+		var image := Image.create(wide, rows * 16, false, Image.FORMAT_RGBA8)
+		for y in rows * 16:
+			for x in wide:
+				image.set_pixel(x, y, _ground(scene.land, across, land * wide, (land + 1) * wide, land * wide + x, y))
+		_add_relief(image)
 	queue_redraw()
+
+
+## The colour of the ground, and how high it is. Under water it is that of the shore, so
+## that the shore does not turn blue where the two meet.
+func _ground(land: Array, across: int, from: int, to: int, x: int, y: int) -> Color:
+	var kind := int(land[y * across + x])
+	if not kind in WATER:
+		return Color(LAND[kind], HIGH[kind])
+	var sum := Color(0, 0, 0, 0)
+	for down in range(maxi(y - 1, 0), mini(y + 2, rows * 16)):
+		for right in range(maxi(x - 1, from), mini(x + 2, to)):
+			var near := int(land[down * across + right])
+			if not near in WATER:
+				sum += Color(LAND[near], 1)
+	return Color(LAND[1], 0) if sum.a == 0 else Color(sum.r / sum.a, sum.g / sum.a, sum.b / sum.a, 0)
+
+
+func _add_relief(image: Image) -> void:
+	var paint := ShaderMaterial.new()
+	paint.shader = preload("res://relief.gdshader")
+	paint.set_shader_parameter("ground", ImageTexture.create_from_image(image))
+	paint.set_shader_parameter("noise", preload("res://surfaces/noise.png"))
+	paint.set_shader_parameter("cells", Vector2(image.get_size()))
+	paint.set_shader_parameter("sea", SEA)
+	var relief := ColorRect.new()
+	relief.material = paint
+	relief.show_behind_parent = true
+	relief.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(relief)
+	reliefs.append(relief)
 
 
 func show_globe(new_globe: Dictionary) -> void:
@@ -101,11 +138,9 @@ func _draw() -> void:
 	if globe.is_empty():
 		return
 	var side := REGION_TILES * _scale()
-	if lands > 1:
-		draw_rect(Rect2(Vector2.ZERO, size), SEA)
 	for land in lands:
-		var picture := texture.get_size() / Vector2(lands, 1)
-		draw_texture_rect_region(texture, Rect2(_corner() + _shore(land) * side, Vector2(span, rows) * side), Rect2(Vector2(land * picture.x, 0), picture))
+		reliefs[land].position = _corner() + _shore(land) * side
+		reliefs[land].size = Vector2(span, rows) * side
 	for i in globe.regions.size():
 		_draw_region(i)
 	for r: Dictionary in ruins:

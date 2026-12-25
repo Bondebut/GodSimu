@@ -36,12 +36,13 @@ const BUTTONS := [[80, 10, 17], [66, 7, 17], [56, 6, 15], [48, 4, 14]]
 const FIRST_POWER := 1 # the power the lesson uses, by number: growth
 const DRAG := 80.0 # pixels that count as having moved the map
 const CHEER := 5.0 # seconds
+const TURN := 0.006 # radians for each pixel
 const FINGER := 1500 # how close in milli-tiles a second tap has to be to mean the first
 
-@onready var world: Node2D = $World
-@onready var herds: Node2D = $Herds
-@onready var effects: Node2D = $Effects
-@onready var camera: Camera2D = $Camera
+@onready var world: Node3D = $World
+@onready var herds: Node3D = $Herds
+@onready var effects: Node3D = $Effects
+@onready var eye: Node3D = $Eye
 @onready var ui: CanvasLayer = $UI
 @onready var link: Node = $Link
 
@@ -142,7 +143,7 @@ func _ready() -> void:
 	get_window().title = "EON"
 	add_child(sound)
 	if OS.has_feature("mobile"):
-		OS.low_processor_usage_mode = true # draw only what changed, to spare the battery
+		Engine.max_fps = 30 # to spare the battery
 	_build_ui()
 	get_window().size_changed.connect(_layout)
 	_layout()
@@ -396,6 +397,8 @@ func _lesson() -> Array:
 			"say": func(): return "คุณเป็นเทพของเมืองนี้ ชาวบ้านทำงานและตัดสินใจกันเอง คุณคอยช่วยพวกเขา เริ่มจาก%sเพื่อเลื่อนดูรอบเมือง" % ("ใช้นิ้วลากแผนที่" if mobile else "กดเมาส์ค้างบนแผนที่แล้วลาก")},
 		{"at": nothing, "done": func(): return did.has("zoom"),
 			"say": func(): return "%sเพื่อดูใกล้หรือไกล" % ("ถ่างหรือหุบสองนิ้วบนแผนที่" if mobile else "หมุนล้อเมาส์")},
+		{"at": nothing, "done": func(): return did.has("turn"),
+			"say": func(): return "%sเพื่อหมุนดูเมืองรอบด้าน" % ("บิดสองนิ้วบนแผนที่" if mobile else "กดเมาส์ขวาค้างแล้วลาก")},
 		{"at": func(): return title.get_parent().get_parent(),
 			"say": func(): return "ตรงนี้คือสภาพของเมือง ดูอาหารให้บ่อยที่สุด ตอนนี้พออีก %d วัน ถ้าต่ำกว่า 100 วันแปลว่าเมืองกำลังจะลำบาก" % last_frame.food_days},
 		{"at": func(): return god_button, "done": func(): return god_panel.visible,
@@ -637,8 +640,7 @@ func _enter(new_scene: Dictionary) -> void:
 	last_frame = {}
 	_layout()
 	hud.show()
-	camera.position = world.village_position()
-	camera.zoom = Vector2.ONE
+	eye.go_home()
 
 
 func _dated(event: Dictionary) -> String:
@@ -794,11 +796,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			if not fingers:
 				_point(event.position)
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			_stop_aiming()
+			pressed_at = event.position
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if pressed_at.distance_to(event.position) < TAP and not pinched:
 			_tap(event.position)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+		if pressed_at.distance_to(event.position) < TAP:
+			_stop_aiming()
 	elif event is InputEventMouseMotion:
+		if event.button_mask & (MOUSE_BUTTON_MASK_RIGHT | MOUSE_BUTTON_MASK_MIDDLE):
+			_turn(event.relative)
 		if event.device != InputEvent.DEVICE_ID_EMULATION:
 			_point(event.position)
 		if event.button_mask & MOUSE_BUTTON_MASK_LEFT and touches.is_empty():
@@ -815,9 +822,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			_pan(event.relative)
 		else:
 			var pivot: Vector2 = touches[others[0]]
-			var before := pivot.distance_to(event.position - event.relative)
-			_zoom(pivot.distance_to(event.position) / maxf(before, 1.0))
+			var before: Vector2 = event.position - event.relative - pivot
+			var after: Vector2 = event.position - pivot
+			_zoom(after.length() / maxf(before.length(), 1.0))
+			if absf(before.angle_to(after)) > 0.01:
+				did.turn = true
+			eye.turn(before.angle_to(after)) # two fingers also turn the land
+			eye.lean(event.relative.y * TURN * 0.35)
 		touches[event.index] = event.position
+	elif event is InputEventKey and event.pressed and event.keycode in [KEY_Q, KEY_E]:
+		_turn(Vector2(40 if event.keycode == KEY_Q else -40, 0))
 	elif event.is_action_pressed("ui_cancel"):
 		_stop_aiming()
 	elif event.is_action_pressed("ui_accept"):
@@ -829,7 +843,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _point(at: Vector2) -> void:
 	if aimed_power != "":
-		effects.aim_tile = _tile_under(at)
+		effects.point(_tile_under(at))
 
 
 func _tap(at: Vector2) -> void:
@@ -842,7 +856,7 @@ func _tap(at: Vector2) -> void:
 	if fingers:
 		# A finger hides what it points at, so show the place and ask once more.
 		if not effects.in_reach(effects.aim_tile) or effects.distance(effects.spot(effects.aim_tile), effects.spot(tile)) > FINGER:
-			effects.aim_tile = tile
+			effects.point(tile)
 			_tell("แตะที่เดิมอีกครั้งเพื่อใช้%s หรือแตะที่อื่นเพื่อย้าย" % Text.POWERS[aimed_power][0])
 			return
 		tile = effects.aim_tile
@@ -851,18 +865,24 @@ func _tap(at: Vector2) -> void:
 
 
 func _tile_under(at: Vector2) -> int:
-	return world.tile_at(world.get_canvas_transform().affine_inverse() * at)
+	return eye.tile_under(at)
 
 
 func _pan(by: Vector2) -> void:
 	did.pan = did.get("pan", 0.0) + by.length()
-	var half: Vector2 = Vector2(world.width, world.height / 2.0) * 32
-	camera.position = (camera.position - by / camera.zoom).clamp(Vector2(-half.x, 0), Vector2(half.x, half.y * 2))
+	eye.pan(by)
 
 
 func _zoom(by: float) -> void:
 	did.zoom = true
-	camera.zoom = (camera.zoom * by).clampf(0.3, 3.0)
+	eye.zoom(by)
+
+
+## Turns the view around, and tilts it.
+func _turn(by: Vector2) -> void:
+	did.turn = true
+	eye.turn(-by.x * TURN)
+	eye.lean(by.y * TURN)
 
 
 func _build_ui() -> void:

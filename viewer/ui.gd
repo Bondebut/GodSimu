@@ -1,6 +1,8 @@
 extends RefCounted
 ## Small builders shared by every screen.
 
+const BRONZE := Color("a5854c")
+
 
 static func theme() -> Theme:
 	var font: FontFile = preload("res://fonts/latin.woff2").duplicate()
@@ -8,20 +10,36 @@ static func theme() -> Theme:
 	var theme := Theme.new()
 	theme.default_font = font
 	theme.default_font_size = 17
-	theme.set_stylebox("panel", "PanelContainer", _box(Color(0.07, 0.1, 0.14, 0.88), 8, 14))
-	var shades := {"normal": 0.36, "hover": 0.45, "pressed": 0.62, "disabled": 0.2}
+	var panel := _box(Color(0.075, 0.073, 0.068, 0.92), 5, 14, Color(BRONZE, 0.7))
+	panel.shadow_color = Color(0, 0, 0, 0.4)
+	panel.shadow_size = 8
+	theme.set_stylebox("panel", "PanelContainer", panel)
+	var shades := {
+		"normal": [Color("35312b"), Color(BRONZE, 0.55)], "hover": [Color("464037"), BRONZE],
+		"pressed": [Color("7a5c2c"), BRONZE.lightened(0.4)], "disabled": [Color("24221f"), Color(BRONZE, 0.2)],
+	}
 	for state in shades:
 		for kind in ["Button", "OptionButton"]:
-			theme.set_stylebox(state, kind, _box(Color.from_hsv(0.57, 0.45, shades[state]), 6, 6))
+			var face := _box(shades[state][0], 4, 6, shades[state][1])
+			if state != "pressed": # stands out a little from the panel
+				face.shadow_color = Color(0, 0, 0, 0.35)
+				face.shadow_size = 2
+				face.shadow_offset = Vector2(0, 1)
+			theme.set_stylebox(state, kind, face)
+	for kind in ["Label", "Button", "OptionButton", "LineEdit"]:
+		theme.set_color("font_color", kind, Color("f1eadb"))
 	theme.set_color("font_disabled_color", "Button", Color(1, 1, 1, 0.45))
-	theme.set_stylebox("normal", "LineEdit", _box(Color(0.14, 0.19, 0.26), 6, 8))
-	theme.set_stylebox("background", "ProgressBar", _box(Color(0.16, 0.21, 0.28), 4, 0))
+	theme.set_stylebox("normal", "LineEdit", _box(Color("1c1a17"), 4, 8, Color(BRONZE, 0.55)))
+	theme.set_stylebox("background", "ProgressBar", _box(Color("2a2824"), 4, 0))
 	theme.set_stylebox("fill", "ProgressBar", _box(Color("5b8fd6"), 4, 0))
 	return theme
 
 
-static func _box(color: Color, corner: int, margin: int) -> StyleBoxFlat:
+static func _box(color: Color, corner: int, margin: int, edge := Color.TRANSPARENT) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
+	if edge.a > 0:
+		box.set_border_width_all(1)
+		box.border_color = edge
 	box.bg_color = color
 	box.set_corner_radius_all(corner)
 	box.set_content_margin_all(margin)

@@ -6,7 +6,7 @@ signal aiming(power: String, radius: float)
 
 const Text := preload("res://text.gd")
 const Ui := preload("res://ui.gd")
-const Avatar := preload("res://avatar.gd")
+const Portrait := preload("res://portrait.gd")
 
 var gifts: Array = []
 var god := {}
@@ -14,7 +14,7 @@ var live := false
 var region := 0
 var chosen := -1
 
-var portrait := Avatar.new()
+var portrait := Portrait.new()
 var title := Ui.label("", 18)
 var epithet := Ui.label("", 14)
 var power := Ui.Meter.new("พลังเทพ", Color("f0c04f"))
@@ -35,6 +35,7 @@ func _ready() -> void:
 	var box := Ui.column(6)
 	var top := Ui.row(12)
 	portrait.custom_minimum_size = Vector2(72, 92)
+	portrait.close_up()
 	var names := Ui.column(2)
 	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for part in [title, epithet, faith]:

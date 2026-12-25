@@ -1,36 +1,36 @@
-extends Node2D
+extends Node3D
 ## Draws the animals of the region on screen. For every few heads there is one that
 ## wanders about on land nobody uses, and the beasts of prey are never far from them.
 
-const ART := {
+const Models := preload("res://models.gd")
+const KINDS := { # standing, grazing, hunting
 	"temperate": ["deer", "deer_graze", "wolf"],
-	"south": [preload("res://art/antelope.svg"), preload("res://art/antelope_graze.svg"), preload("res://art/lion.svg")],
-	"north": [preload("res://art/reindeer.svg"), preload("res://art/reindeer_graze.svg"), preload("res://art/snow_wolf.svg")],
+	"south": ["antelope", "antelope_graze", "lion"],
+	"north": ["reindeer", "reindeer_graze", "snow_wolf"],
 }
-const SCALE := 0.62
 const HEADS := 14.0 # of the herd for each one that is drawn
 const MOST := 48
 const MOST_BEASTS := 14
 const GROUP := 4 # how many keep together
-const STEP := 7.0 # pixels a second
-const RUN := 60.0
-const ROAM := 26.0 # pixels from the middle of the group
+const STEP := 0.15 # tiles a second
+const RUN := 1.4
+const ROAM := 0.7 # tiles from the middle of the group
 const STAY := 45.0 # seconds before a group moves on
 const RAID := 14.0 # seconds that the beasts are among the houses
 const LOW := 3 # trees that an animal can still be seen among
 const SHY := 6 # tiles they keep away from the middle of the town
 const LOOK := 3.0 # seconds between two looks at where there is room
-const TICK := 0.2 # seconds between two pictures on a phone, to spare the battery
+const FORWARD := PI / 4 # which way the models look
 
-@onready var world: Node2D = $"../World"
+@onready var world: Node3D = $"../World"
 
-var art: Array = ART.temperate
+var kinds: Array = KINDS.temperate
+var shown: Array[MultiMeshInstance3D] = [] # one for each kind
 var open: PackedInt32Array = [] # tiles where animals can stand
 var homes: PackedInt32Array = [] # the tile each group of the herd keeps to
 var dens: PackedInt32Array = [] # the same for the beasts of prey, close to a herd
 var beasts: Array[Beast] = []
 var many := {false: 0, true: 0} # how many there should be, by whether they hunt
-var clock := 0.0
 var look := 0.0
 var raiding := 0.0
 
@@ -41,13 +41,30 @@ class Beast:
 	var at := Vector2.ZERO
 	var goal := Vector2.ZERO
 	var rest := 0.0
-	var left := false # which way it looks
+	var heading := 0.0
+	var stride := 0.0 # how far its legs have come
+	var pace := 0.0 # 1 while it walks
 	var grazing := false
 
 
 func setup() -> void:
-	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	art = ART[world.zone]
+	kinds = KINDS[world.zone]
+	for old in shown:
+		old.queue_free()
+	shown.clear()
+	for key: String in kinds:
+		var some := Models.many(key, [])
+		some.multimesh = some.multimesh.duplicate()
+		some.multimesh.instance_count = 0
+		some.multimesh.use_colors = true
+		some.multimesh.use_custom_data = true
+		some.multimesh.instance_count = MOST
+		some.multimesh.visible_instance_count = 0
+		some.material_override = Models.dyed(Color.WHITE, false, true)
+		some.custom_aabb = AABB(Vector3.ZERO, Vector3(world.width, 9, world.height))
+		some.visibility_range_end = 0
+		add_child(some)
+		shown.append(some)
 	open.clear()
 	homes.clear()
 	dens.clear()
@@ -69,7 +86,6 @@ func show_frame(frame: Dictionary) -> void:
 			beasts.erase(beast)
 		for i in range(now.size(), many[hunter]):
 			_add(hunter, i / GROUP)
-	queue_redraw()
 
 
 func _add(hunter: bool, group: int) -> void:
@@ -82,7 +98,7 @@ func _add(hunter: bool, group: int) -> void:
 	beast.at = _place(beast)
 	beast.goal = beast.at
 	beast.rest = randf_range(0, 12)
-	beast.left = randf() < 0.5
+	beast.heading = randf() * TAU
 	beast.grazing = randf() < 0.5
 	beasts.append(beast)
 
@@ -114,13 +130,9 @@ func _find_room() -> void:
 			dens[g] = _near(homes[g])
 
 
-## Whether an animal can stand on a tile and be seen there. Nothing tall may be right
-## in front, because animals are drawn over the land.
+## Whether an animal can stand on a tile and be seen there.
 func _free(i: int) -> bool:
-	if world.looks[i] > LOW or int(world.biomes[i]) in [0, world.SEA, world.MOUNTAIN] or _to_town(i) < SHY:
-		return false
-	var front: int = i + world.width + 1
-	return i % world.width == world.width - 1 or front >= world.looks.size() or (world.looks[front] <= LOW and int(world.biomes[front]) != world.MOUNTAIN)
+	return world.looks[i] <= LOW and not int(world.biomes[i]) in [0, world.SEA, world.MOUNTAIN] and _to_town(i) >= SHY
 
 
 ## The beasts of prey come into the town on screen.
@@ -136,19 +148,20 @@ func raid() -> void:
 ## houses during a raid.
 func _place(beast: Beast) -> Vector2:
 	if beast.hunter and raiding > 0:
-		return world.village_position() + _any(90)
-	var middle: Vector2 = world.tile_position(dens[beast.group] if beast.hunter else homes[beast.group])
+		return Vector2(world.centre % world.width, world.centre / world.width) + _any(2.2)
+	var home := dens[beast.group] if beast.hunter else homes[beast.group]
+	var middle := Vector2(home % world.width, home / world.width)
 	for k in 6:
 		var spot := middle + _any(ROAM)
-		var tile: int = world.tile_at(spot)
+		var tile: int = world.land.inside(roundi(spot.x), roundi(spot.y))
 		if tile >= 0 and _free(tile):
 			return spot
 	return middle
 
 
-## A point at random in a circle as wide as that, seen from the side.
+## A point at random in a circle as wide as that.
 func _any(radius: float) -> Vector2:
-	return Vector2.from_angle(randf() * TAU) * Vector2(1, 0.5) * sqrt(randf()) * radius
+	return Vector2.from_angle(randf() * TAU) * sqrt(randf()) * radius
 
 
 ## Open land close to a tile, or the tile itself.
@@ -162,56 +175,47 @@ func _near(tile: int) -> int:
 
 
 func _process(delta: float) -> void:
-	if beasts.is_empty():
+	if shown.is_empty():
 		return
-	clock += delta
 	look -= delta
-	if OS.low_processor_usage_mode and clock < TICK:
-		return
-	raiding = maxf(raiding - clock, 0)
-	if randf() < clock * homes.size() / STAY:
+	raiding = maxf(raiding - delta, 0)
+	if not homes.is_empty() and randf() < delta * homes.size() / STAY:
 		var group := randi() % homes.size()
 		homes[group] = _near(homes[group])
 		dens[group] = _near(homes[group])
+	var count := [0, 0, 0]
 	for beast in beasts:
-		_walk(beast, clock)
-	clock = 0
-	queue_redraw()
+		_walk(beast, delta)
+		var kind := 2 if beast.hunter else 1 if beast.grazing else 0
+		if count[kind] >= MOST:
+			continue
+		var all := shown[kind].multimesh
+		var at := Vector3(beast.at.x, world.land.height_at(beast.at.x, beast.at.y), beast.at.y)
+		all.set_instance_transform(count[kind], Transform3D(Basis(Vector3.UP, beast.heading - FORWARD), at))
+		all.set_instance_color(count[kind], Color.WHITE)
+		all.set_instance_custom_data(count[kind], Color(beast.stride, beast.pace, 0, 0))
+		count[kind] += 1
+	for kind in 3:
+		shown[kind].multimesh.visible_instance_count = count[kind]
 
 
 func _walk(beast: Beast, time: float) -> void:
+	var hurry := beast.hunter and raiding > 0
+	var way := beast.goal - beast.at
+	var step := (RUN if hurry else STEP) * time
+	var going := beast.rest <= 0 and way.length() > step
+	beast.pace = move_toward(beast.pace, 1.0 if going else 0.0, time * 4)
 	if beast.rest > 0:
 		beast.rest -= time
 		if beast.rest <= 0:
 			beast.goal = _place(beast)
 		return
-	var hurry := beast.hunter and raiding > 0
-	var way := beast.goal - beast.at
-	var step := (RUN if hurry else STEP) * time
 	beast.grazing = false
-	if way.length() > step:
-		beast.left = way.x < 0
+	if going:
+		beast.heading = lerp_angle(beast.heading, atan2(-way.y, way.x), minf(time * 5, 1))
 		beast.at += way.normalized() * step
+		beast.stride += step * 55
 		return
 	beast.at = beast.goal
 	beast.grazing = randf() < 0.7
 	beast.rest = randf_range(0.4, 1.5) if hurry else randf_range(5, 16)
-
-
-func _draw() -> void:
-	beasts.sort_custom(func(a: Beast, b: Beast): return a.at.y < b.at.y)
-	for beast in beasts:
-		var kind = art[2] if beast.hunter else art[1] if beast.grazing else art[0]
-		if kind is String: # rendered from a model
-			var own: Array = world.real[kind]
-			var big: Vector2 = own[0].get_size() / world.SHARP
-			var foot: Vector2 = own[1] / world.SHARP
-			if beast.left:
-				draw_texture_rect(own[0], Rect2(beast.at - Vector2(big.x - foot.x, foot.y), Vector2(-big.x, big.y)), false)
-			else:
-				draw_texture_rect(own[0], Rect2(beast.at - foot, big), false)
-			continue
-		var picture: Texture2D = kind
-		var size := picture.get_size() * SCALE
-		# A negative width turns it around.
-		draw_texture_rect(picture, Rect2(beast.at - Vector2(size.x / 2, size.y - 1), Vector2(-size.x if beast.left else size.x, size.y)), false)
