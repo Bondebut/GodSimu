@@ -77,15 +77,15 @@ void fragment() {
 	// Grass, lusher here and drier there.
 	vec3 blades = cover(grass, spot, 3.7, 0.83, vec3(0.37, 0.42, 0.20));
 	float blade = dot(blades, vec3(0.3, 0.59, 0.11)) / 0.38;
-	vec3 lush = mix(vec3(0.33, 0.46, 0.20), vec3(0.49, 0.56, 0.26), smoothstep(0.32, 0.68, wide.r));
-	lush = mix(lush, vec3(0.61, 0.60, 0.35), smoothstep(0.55, 0.75, near.a) * 0.45);
-	vec3 meadow = lush * mix(1.0, blade, 0.45) * mix(0.93, 1.07, tiny.b);
+	vec3 lush = mix(vec3(0.41, 0.60, 0.33), vec3(0.60, 0.71, 0.38), smoothstep(0.32, 0.68, wide.r));
+	lush = mix(lush, vec3(0.78, 0.76, 0.42), smoothstep(0.55, 0.75, near.a) * 0.45);
+	vec3 meadow = lush * mix(1.0, blade, 0.22) * mix(0.93, 1.07, tiny.b);
 	vec3 earth_ = cover(soil, spot, 2.9, 0.7, vec3(0.43, 0.37, 0.29)) * vec3(0.92, 1.0, 1.08);
 	vec3 tundra = mix(meadow * vec3(0.95, 0.88, 0.85), earth_ * 1.15, smoothstep(0.4, 0.62, near.r));
 	vec3 color = mix(meadow, tundra, edge(u.g, rough, 0.5, 0.2));
 	vec3 floor_ = cover(leaves, spot, 3.1, 0.8, vec3(0.30, 0.30, 0.17)) * 1.2;
-	color = mix(color, mix(meadow * 0.85, floor_ * 1.1, 0.35), edge(w.b, rough, 0.5, 0.25));
-	color *= mix(1.0, 0.78, smoothstep(0.15, 0.9, l.g)); // the shade under trees
+	color = mix(color, mix(meadow * 0.85, floor_ * 1.1, 0.18), edge(w.b, rough, 0.5, 0.25));
+	color *= mix(1.0, 0.90, smoothstep(0.15, 0.9, l.g)); // the shade under trees
 	color = mix(color, mix(floor_ * 1.1, vec3(0.16, 0.2, 0.13), smoothstep(0.5, 0.62, near.r)), edge(u.r, rough, 0.5, 0.2) * 0.85);
 	color *= land;
 	color = mix(color, texture(sand, spot / 4.3).rgb * mix(0.92, 1.08, tiny.b), edge(w.a, rough, 0.5, 0.2));
@@ -113,7 +113,7 @@ void fragment() {
 	}
 
 	// Trodden earth and stones where people live.
-	vec3 street = mix(earth_ * vec3(1.38, 1.42, 1.45), texture(cobble, spot / 1.1).rgb, smoothstep(0.42, 0.56, near.r));
+	vec3 street = mix(earth_ * vec3(1.75, 1.70, 1.62), mix(vec3(0.70, 0.66, 0.62), texture(cobble, spot / 0.8).rgb * 1.25, 0.55), smoothstep(0.42, 0.56, near.r));
 	color = mix(color, street, edge(l.r, rough * 0.9, 0.5, 0.18) * smoothstep(0.80, 0.50, near.g + (wide.b - 0.5) * 0.4) * 0.92);
 	vec3 stone = cover(rock, spot, 3.0, 0.9, vec3(0.45, 0.43, 0.40));
 	color = mix(color, stone * 0.95, edge(l.b, rough, 0.55, 0.2) * 0.35);
@@ -125,7 +125,7 @@ void fragment() {
 		vec2 side = abs(up.x) > abs(up.z) ? vec2(spot.y, high) : vec2(spot.x, high);
 		vec3 cliff = mix(stone, cover(rock, side, 2.1, 0.8, vec3(0.45, 0.43, 0.40)), wall);
 		cliff = mix(cliff, texture(rock, spot / 9.0).rgb, 0.3) * mix(vec3(0.90, 0.86, 0.80), vec3(1.08, 1.06, 1.04), wide.g);
-		cliff = mix(vec3(0.53, 0.52, 0.50), cliff, 0.6) * vec3(1.12, 1.12, 1.13);
+		cliff = mix(vec3(0.62, 0.61, 0.63), cliff, 0.28) * vec3(1.20, 1.17, 1.20);
 		cliff *= 0.93 + 0.07 * sin(high * 15.0 + near.r * 7.0 + wide.r * 9.0); // layers
 		cliff = mix(cliff, meadow * land * 0.85, smoothstep(0.74, 0.92, up.y + (near.r - 0.5) * 0.3) * smoothstep(1.7, 0.5, high));
 		color = mix(color, cliff, bare);
@@ -148,7 +148,7 @@ void fragment() {
 	color = mix(color, vec3(dot(color, vec3(0.33))), min(max(out_.x, out_.y) * 0.05, 0.25));
 
 	// What is light stands out a little.
-	float bright = dot(color, vec3(0.33)) * 0.022 * (1.0 + bare * 2.5) * (1.0 - white * 0.8);
+	float bright = dot(color, vec3(0.33)) * 0.016 * (1.0 + bare * 0.6) * (1.0 - white * 0.8);
 	vec3 right = dFdx(VERTEX);
 	vec3 above = dFdy(VERTEX);
 	vec3 one = cross(above, NORMAL);
@@ -174,3 +174,5 @@ void fragment() {
 		}
 	}
 }
+
+#include "res://paint.gdshaderinc"

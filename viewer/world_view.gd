@@ -23,8 +23,8 @@ const LAND_TINT: Array[Color] = [
 	Color(1, 1, 1), Color(1, 1, 1), Color(1, 1, 1),
 ]
 # Leaves are of a colour between two, by month.
-const SPRING: Array[Color] = [Color("84a344"), Color("b1c263")]
-const SUMMER: Array[Color] = [Color("54762f"), Color("8b9c48")]
+const SPRING: Array[Color] = [Color("7fbf55"), Color("f0a8c0")]
+const SUMMER: Array[Color] = [Color("559450"), Color("8eb454")]
 const LATE: Array[Color] = [Color("8a7f2c"), Color("b08a30")]
 const AUTUMN: Array[Color] = [Color("a8481c"), Color("cf9a2c")]
 const WINTER: Array[Color] = [Color("5c4a36"), Color("74604a")]

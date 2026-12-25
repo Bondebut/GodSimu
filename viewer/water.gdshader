@@ -28,15 +28,16 @@ void fragment() {
 	vec2 big = texture(noise, spot / 6.0 + drift).rb + texture(noise, spot.yx / 4.3 - drift.yx).br - 1.0;
 	vec2 small = texture(noise, spot / 1.7 + drift * 2.6).rb + texture(noise, spot.yx / 1.3 - drift * 2.1).br - 1.0;
 	float far = clamp(length(VERTEX) / 60.0, 0.0, 1.0);
-	vec2 lean = (big * 0.5 + small * 0.4) * mix(0.8, 0.45, far) * mix(0.7, 1.1, open);
+	vec2 lean = (big * 0.22 + small * 0.30) * mix(0.8, 0.45, far) * mix(0.7, 1.1, open);
 	NORMAL = normalize((VIEW_MATRIX * vec4(lean.x, 1.0, lean.y, 0.0)).xyz);
-	vec3 river = mix(vec3(0.13, 0.40, 0.36), vec3(0.012, 0.150, 0.235), smoothstep(0.02, 0.42, deep));
-	ALBEDO = mix(river, vec3(0.006, 0.090, 0.200), open * smoothstep(0.1, 0.5, deep));
+	vec3 river = mix(vec3(0.16, 0.62, 0.56), vec3(0.010, 0.270, 0.440), smoothstep(0.02, 0.42, deep));
+	ALBEDO = mix(river, vec3(0.004, 0.170, 0.390), open * smoothstep(0.1, 0.5, deep));
 	float wave = sin(deep * 60.0 + TIME * 1.1 + big.x * 9.0) * 0.5 + 0.5;
 	float foam = smoothstep(0.045, 0.0, deep + small.x * 0.05) * 0.75 + smoothstep(0.75, 1.0, wave) * smoothstep(0.16, 0.04, deep) * smoothstep(-0.05, 0.2, small.y) * 0.5;
 	// The sky lies on it the more, the flatter one looks.
 	float flat_ = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	ALBEDO = mix(ALBEDO, vec3(0.30, 0.55, 0.78), flat_ * 0.38);
+	ALBEDO *= 0.86 + 0.34 * smoothstep(0.02, 0.16, big.x + small.y * 0.5); // light in flat patches
+	ALBEDO = mix(ALBEDO, vec3(0.35, 0.70, 0.90), flat_ * 0.38);
 	ALBEDO = mix(ALBEDO, vec3(0.85), clamp(foam, 0.0, 1.0)) * under_clouds(spot);
 	ALPHA = clamp(mix(0.35, 0.95, smoothstep(0.0, 0.30, deep)) * smoothstep(0.0, 0.03, deep) + foam, 0.0, 0.97);
 	ROUGHNESS = mix(0.09, 0.22, far) + foam * 0.5;

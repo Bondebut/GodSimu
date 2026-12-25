@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled, diffuse_burley;
+render_mode cull_disabled;
 // Leaves and needles. They turn with the seasons and move in the wind.
 
 uniform sampler2D leaves : filter_linear_mipmap, repeat_disable;
@@ -37,7 +37,7 @@ void fragment() {
 	vec3 color = COLOR.rgb;
 	float gone = 0.0;
 	if (tree) {
-		color = needles ? mix(vec3(0.042, 0.135, 0.062), vec3(0.085, 0.190, 0.070), own) : mix(leaf_one.rgb, leaf_two.rgb, own);
+		color = needles ? mix(vec3(0.045, 0.200, 0.130), vec3(0.090, 0.270, 0.130), own) : mix(leaf_one.rgb, leaf_two.rgb, own);
 		gone = needles ? 0.0 : leaf_fallen;
 	}
 	if (UV.x < 0.0 && gone > 0.4) {
@@ -47,11 +47,13 @@ void fragment() {
 	ALPHA_SCISSOR_THRESHOLD = 0.42 + gone * 0.22;
 	// Cool and dark inside, warm and light where the sun reaches.
 	float light = open * open;
-	color *= mix(vec3(0.30, 0.42, 0.50), vec3(1.30, 1.18, 0.86), light) * mix(0.42, 1.38, smoothstep(0.25, 0.92, c.r)) * under_clouds(place);
+	color *= mix(vec3(0.42, 0.72, 0.80), vec3(1.42, 1.30, 0.92), light) * mix(0.66, 1.24, smoothstep(0.25, 0.92, c.r)) * under_clouds(place);
 	float white = smoothstep(0.1, 0.8, way.y) * smoothstep(0.05, 0.6, snow) * smoothstep(0.35, 0.7, c.r + (open - 0.7) * 0.6);
 	ALBEDO = mix(color, vec3(0.42, 0.45, 0.50), white * 0.85);
 	NORMAL = normalize((VIEW_MATRIX * vec4(way, 0.0)).xyz); // both sides are lit as the crown is
-	BACKLIGHT = color * 0.45;
+	
 	ROUGHNESS = 0.9;
 	SPECULAR = 0.12;
 }
+
+#include "res://paint.gdshaderinc"

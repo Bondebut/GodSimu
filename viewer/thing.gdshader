@@ -42,19 +42,21 @@ void vertex() {
 
 void fragment() {
 	vec4 c = texture(covers, vec3(UV / REPEAT[int(layer)], layer));
-	vec3 color = mix(vec3(dot(COLOR.rgb, vec3(0.3, 0.59, 0.11))), COLOR.rgb, 0.88) * mix(1.0, c.r * 1.55, 0.72) * (layer == 10.0 ? 0.85 : 1.25);
+	vec3 color = mix(vec3(dot(COLOR.rgb, vec3(0.3, 0.59, 0.11))), COLOR.rgb, 1.0) * mix(1.0, c.r * 1.5, 0.42) * (layer == 10.0 ? 0.85 : 1.25);
 	color *= under_clouds(place) * mix(vec3(0.88, 0.84, 0.82), vec3(1.10, 1.08, 1.02), own); // no two alike
 	if (layer == 10.0) {
 		color *= cloth;
 	}
 	float white = smoothstep(0.35, 0.75, way.y) * smoothstep(0.05, 0.5, snow) * smoothstep(0.35, 0.7, open) * still;
-	ALBEDO = mix(color * mix(vec3(0.42, 0.44, 0.52), vec3(1.0), open), vec3(0.42, 0.45, 0.50), white * 0.9);
+	ALBEDO = mix(color * mix(vec3(0.60, 0.62, 0.82), vec3(1.0), open), vec3(0.42, 0.45, 0.50), white * 0.9);
 	NORMAL_MAP = vec3(c.g, 1.0 - c.b, 1.0);
-	NORMAL_MAP_DEPTH = mix(1.0, 0.3, white);
+	NORMAL_MAP_DEPTH = mix(0.5, 0.2, white);
 	ROUGHNESS = c.a;
 	METALLIC = layer == 9.0 ? 0.75 : 0.0;
 	SPECULAR = 0.35;
 	AO = open;
-	AO_LIGHT_AFFECT = 0.35;
+	AO_LIGHT_AFFECT = 0.0;
 	EMISSION = COLOR.rgb * (1.0 - COLOR.a) * 1.5 * (0.88 + 0.12 * sin(TIME * 9.0) * sin(TIME * 5.3));
 }
+
+#include "res://paint.gdshaderinc"

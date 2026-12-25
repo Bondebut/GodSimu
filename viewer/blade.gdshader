@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled, diffuse_burley;
+render_mode cull_disabled;
 // Corn in its rows, and the grass of the meadows. Both move in waves with the wind.
 
 #include "res://sky.gdshaderinc"
@@ -53,9 +53,10 @@ void fragment() {
 		}
 		color = pow(crop.rgb * mix(vec3(0.80, 0.74, 0.95), vec3(0.98, 0.80, 1.05), other), vec3(2.2));
 	}
-	ALBEDO = color * (corn ? mix(0.25, 1.15, open * open) : mix(0.45, 1.2, open)) * mix(0.70, 1.2, c.r) * under_clouds(place);
+	ALBEDO = color * (corn ? mix(0.50, 1.25, open * open) : mix(0.45, 1.2, open)) * mix(0.70, 1.2, c.r) * under_clouds(place);
 	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-	BACKLIGHT = color * 0.3;
 	ROUGHNESS = 0.9;
 	SPECULAR = 0.1;
 }
+
+#include "res://paint.gdshaderinc"

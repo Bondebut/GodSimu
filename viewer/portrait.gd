@@ -32,7 +32,7 @@ func _init() -> void:
 	e.ambient_light_color = Color("8fa3c0")
 	e.ambient_light_energy = 0.6
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	e.tonemap_exposure = 1.25
+	e.tonemap_exposure = 1.75
 	e.tonemap_white = 4.0
 	air.environment = e
 	view.add_child(air)

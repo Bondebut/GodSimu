@@ -11,6 +11,7 @@ const HIGH := 1.8 # units from the ground to the top of the head
 const WIDE := {"slender": 0.9, "sturdy": 1.18, "tall": 0.94}
 const HEADS := {"elf": "god_head_elf", "orc": "god_head_orc", "lizardfolk": "god_head_lizard", "insectoid": "god_head_insect"}
 const NECK := 1.5
+const LARGE := 1.42 # heads are larger than life, as they are drawn
 
 var skins: Array[ShaderMaterial] = []
 var top := Node3D.new() # the head and what belongs to it
@@ -38,13 +39,23 @@ func show_avatar(who: Dictionary) -> void:
 	var tall := 0.78 if short else 1.06 if who.build == "tall" else 1.0
 	if who.sex == "female":
 		wide *= 0.92
-	for part in [["god_" + who.attire, cloth], ["god_%s_trim" % who.attire, trim if who.attire != "armour" else aura.darkened(0.25)], ["god_skin", skin]]:
+	var dress: bool = who.attire == "robe" and who.sex == "female" and not short
+	if dress:
+		for part in [["god_dress", aura.darkened(0.28)], ["god_dress_white", Color("fbf4ea")], ["god_dress_trim", Color("e8bd58")], ["god_dress_skin", skin]]:
+			_add(self, part[0], part[1]).scale = Vector3(wide / 0.92, tall, wide / 0.92)
+	for part in [] if dress else [["god_" + who.attire, cloth], ["god_%s_trim" % who.attire, trim if who.attire != "armour" else aura.darkened(0.25)], ["god_skin", skin]]:
 		_add(self, part[0], part[1]).scale = Vector3(wide, tall, wide)
-	top.position.y = NECK * (tall - 1)
-	_add(top, HEADS.get(who.kin, "god_head"), skin)
+	top.scale = Vector3.ONE * LARGE
+	top.position.y = NECK * tall - NECK * LARGE - (0.085 if dress else 0.0)
+	var front := _add(top, HEADS.get(who.kin, "god_head"), skin)
 	var kind: String = "_lizard" if who.kin == "lizardfolk" else "_insect" if who.kin == "insectoid" else ""
-	_add(top, "god_eyes" + kind, Color("201826") if kind == "_insect" else aura.lightened(0.5) if kind != "" else Color("ece8e0"))
-	_add(top, "god_pupils" + kind, aura.lightened(0.3) if kind == "_insect" else Color("14121a") if kind != "" else aura.darkened(0.55))
+	if kind == "":
+		var look: ShaderMaterial = front.material_override
+		look.set_shader_parameter("painted", 1 if who.sex == "female" else 2)
+		look.set_shader_parameter("eyes", aura)
+	else:
+		_add(top, "god_eyes" + kind, Color("201826") if kind == "_insect" else aura.lightened(0.5) if kind != "" else Color("ece8e0"))
+		_add(top, "god_pupils" + kind, aura.lightened(0.3) if kind == "_insect" else Color("14121a") if kind != "" else aura.darkened(0.55))
 	match who.kin:
 		"lizardfolk": _add(top, "god_crest", hair)
 		"insectoid": _add(top, "god_feelers", hair)
@@ -68,6 +79,14 @@ func _add(to: Node3D, key: String, color: Color, glow := 0.0) -> MeshInstance3D:
 	look.set_shader_parameter("covers", preload("res://surfaces/covers.png"))
 	look.set_shader_parameter("tint", color)
 	look.set_shader_parameter("glow", glow)
+	look.set_shader_parameter("face", preload("res://surfaces/face.png"))
+	look.set_shader_parameter("hair", key.begins_with("god_hair") or key == "god_beard" or key == "god_ears_beast")
+	look.set_shader_parameter("neck", key == "god_dress_skin")
+	if glow == 0:
+		var ink := ShaderMaterial.new()
+		ink.shader = preload("res://ink.gdshader")
+		ink.set_shader_parameter("tint", color)
+		look.next_pass = ink
 	part.material_override = look
 	skins.append(look)
 	to.add_child(part)
@@ -78,3 +97,5 @@ func _add(to: Node3D, key: String, color: Color, glow := 0.0) -> MeshInstance3D:
 func fade(much: float) -> void:
 	for look in skins:
 		look.set_shader_parameter("there", much)
+		if look.next_pass != null:
+			(look.next_pass as ShaderMaterial).set_shader_parameter("there", much)
