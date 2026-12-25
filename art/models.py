@@ -48,7 +48,7 @@ def mat(kind, color, other=None, scale=1.0, rough=0.85, glow=0.0, metal=0.0):
 
 
 def stone(c="bdb5a8", o="9a9288", s=1.0): return mat("stone", c, o, s)
-def wood(c="7a5a3c", o="5b412a", s=1.0): return mat("wood", c, o, s)
+def wood(c="946c46", o="704e32", s=1.0): return mat("wood", c, o, s)
 def tiles(c="a4553a", o="7c3a28", s=1.0): return mat("tiles", c, o, s, 0.75)
 def plaster(c="d9cbb0", o="b8a688"): return mat("plaster", c, o)
 def dark(): return mat("plain", "1c1814", "120f0c")
@@ -736,40 +736,43 @@ def shrine():
 
 # --- Animals ------------------------------------------------------------------
 
-def beast(body, belly, legs, tall, long, neck, head, tail, antlers=False, thick=1.0, ears=.03):
-    """Looks to the right of the picture, which is where x and y grow together."""
-    parts, d = [], Vector((1, 1, 0)).normalized()
-    side = Vector((-d.y, d.x, 0))
-    f = mat("fur", body, belly)
+def beast(coat, belly, socks, tall, long, neck, head, tail, horns=None, thick=1.0, ears=.03, snout=.5, spots=False):
+    """Looks to the right of the picture, which is where x and y grow together. Drawn round,
+    with a large head and large eyes. neck and head: how far forward and how high they end."""
+    d = Vector((1, 1, 0)).normalized(); side = Vector((-d.y, d.x, 0))
+    f, pale, low, ink = mat("plain", coat), mat("plain", belly), mat("plain", socks), mat("plain", "2c2028")
     def at(a, z, s=0.0): return d * a + side * s + Vector((0, 0, z))
-    def limb(a, b, r, q, m=f):
-        n = 4
-        for k in range(n + 1):
-            t = k / n; ball(a.lerp(b, t), r + (q - r) * t, m, 1)
-    r = .034 * thick
-    ang = (0, 0, math.pi / 4)
-    ball(at(-long * .28, tall), (r * 1.55, r * 1.05, r * 1.2), f, 2, 0, 0, ang); ball(at(0, tall), (r * 1.9, r * .98, r * 1.1), f, 2, 0, 0, ang); ball(at(long * .28, tall + .003), (r * 1.4, r * 1.02, r * 1.3), f, 2, 0, 0, ang)
-    lm = mat("fur", legs, belly)
-    for a, s, sw in ((-long * .4, .017, -.012), (-long * .36, -.017, .016), (long * .36, .017, .012), (long * .4, -.017, -.01)):
-        k = at(a + sw * .5, tall * .5, s); limb(at(a, tall - .008, s), k, r * .5, .0085, f); limb(k, at(a + sw, 0.004, s), .0085, .0065, lm)
-    n0, n1 = at(long * .42, tall + .012), at(*neck); limb(n0, n1, r * .8, r * .45)
-    h = at(*head); limb(n1, h, r * .52, r * .24)
-    for s in (-1, 1): ball(n1 + side * s * .016 + Vector((0, 0, .018)), (.006, .006, ears * .5), f, 1)
-    limb(at(-long * .5, tall + .012), at(-long * .5 - tail[0], tall + tail[1]), .011, .006, f)
-    if antlers == "straight":
-        for s in (-1, 1): bent([n1 + side * s * .01 + Vector((0, 0, .012)), n1 + side * s * .016 + d * -.02 + Vector((0, 0, .05)), n1 + side * s * .02 + d * -.022 + Vector((0, 0, .095))], .005, .001, mat("plain", "3a2c22"), 5)
-    elif antlers:
-        m = mat("plain", "9c8259", "6f5a3a")
-        for s in (-1, 1):
-            b = n1 + Vector((0, 0, .015)); p = [b, b + side * s * .03 + d * -.012 + Vector((0, 0, .035)), b + side * s * .045 + d * .002 + Vector((0, 0, .075))]
-            beam(p[0], p[1], .006, m); beam(p[1], p[2], .005, m); beam(p[1], p[1] + d * .03 + Vector((0, 0, .024)), .005, m); beam(p[2] * .4 + p[1] * .6, p[2] * .4 + p[1] * .6 + d * .026 + Vector((0, 0, .02)), .0045, m)
+    def egg(p, a, b, c, m, up=0.0, n=3):
+        o = ball((0, 0, 0), 1, m, n); o.data.update()
+        for v in o.data.vertices:
+            x, y, z = v.co; v.co = d * (x * a * math.cos(up) - z * c * math.sin(up)) + side * (y * b) + Vector((0, 0, x * a * math.sin(up) + z * c * math.cos(up)))
+        o.matrix_world = Matrix.Translation(p); return o
+    r = .036 * thick
+    egg(at(0, tall), long * .50, r * 1.02, r * 1.16, f, .06); egg(at(.004, tall - r * .34), long * .44, r * .86, r * .90, pale, .06)
+    for a, s_ in ((-long * .32, .019), (-long * .30, -.019), (long * .30, .019), (long * .32, -.019)):
+        s_ *= thick; bent([at(a, tall - .006, s_), at(a + (.010 if a < 0 else .002), tall * .48, s_), at(a, .020, s_)], r * .50, .0100 * thick, f, 8); bent([at(a, .026, s_), at(a, .012, s_), at(a + .003, .004, s_)], .0112 * thick, .0125 * thick, low, 8)
+    n0, n1, h = at(long * .30, tall + .004), at(*neck), at(*head); on = (h - n1).normalized(); up = math.atan2(on.z, on.dot(d))
+    bent([n0, n0.lerp(n1, .5) + d * .004, n1], r * .92, r * .56, f, 10)
+    R = r * .84; egg(n1 + d * .006, R * 1.12, R, R * 1.02, f, up * .4)
+    egg(n1.lerp(h, snout) + Vector((0, 0, -R * .20)), R * .84, R * .56, R * .52, pale, up); ball(n1.lerp(h, snout) + on * R * .80 + Vector((0, 0, -R * .06)), R * .20, ink, 2)
+    for s_ in (-1, 1):
+        e = n1 + d * (.006 + R * .62) + side * s_ * R * .72 + Vector((0, 0, R * .22)); ball(e, (R * .17, R * .17, R * .27), ink, 2); ball(e + side * s_ * R * .10 + d * R * .06 + Vector((0, 0, R * .10)), R * .075, mat("plain", "ffffff"), 1)
+        b = n1 + side * s_ * R * .62 + Vector((0, 0, R * .72)) - d * R * .2; bent([b, b + side * s_ * ears * .42 + Vector((0, 0, ears * .55)), b + side * s_ * ears * .62 + Vector((0, 0, ears * 1.15))], R * .30, .001, f, 7)
+        if horns == "straight": b = n1 + side * s_ * R * .34 + Vector((0, 0, R * .8)); bent([b, b + side * s_ * .010 + d * -.014 + Vector((0, 0, .040)), b + side * s_ * .012 + d * -.022 + Vector((0, 0, .085))], .0062, .0012, mat("plain", "5a4438"), 7)
+        elif horns:
+            m = mat("plain", "e2c89a"); b = n1 + side * s_ * R * .36 + Vector((0, 0, R * .8)); p = [b, b + side * s_ * .030 + d * -.012 + Vector((0, 0, .034)), b + side * s_ * .040 + d * .004 + Vector((0, 0, .078))]
+            bent(p, .0066, .002, m, 7); bent([p[1], p[1] + d * .020 + Vector((0, 0, .012)), p[1] + d * .028 + Vector((0, 0, .032))], .0050, .0015, m, 6); bent([p[1].lerp(p[2], .5), p[1].lerp(p[2], .5) + d * .018 + Vector((0, 0, .008)), p[1].lerp(p[2], .5) + d * .024 + Vector((0, 0, .024))], .0044, .0015, m, 6)
+    t0 = at(-long * .46, tall + .010); bent([t0, t0 - d * tail[0] * .5 + Vector((0, 0, tail[1] * .25 + .006)), t0 - d * tail[0] + Vector((0, 0, tail[1]))], .012 * thick, .004 if tail[0] > .03 else .008, f if tail[0] > .03 else pale, 8)
+    if spots:
+        for k in range(7):
+            for s_ in (-1, 1): a = (-.34 + .11 * k) * long; q = .55 + .25 * (k % 2); ball(at(a, tall + r * 1.10 * q, s_ * r * math.sqrt(max(0, 1 - q * q)) * .92), (.0052, .0052, .0040), mat("plain", "fbeed2"), 1)
 
 @model
-def deer(): beast("8f7350", "6b5238", "5f4a35", .115, .15, (.095, .19), (.135, .183), (.012, -.012), True)
+def deer(): beast("c98d52", "f3e0bd", "7a5238", .108, .15, (.088, .185), (.126, .176), (.018, .014), True, spots=True)
 @model
-def deer_graze(): beast("8f7350", "6b5238", "5f4a35", .115, .15, (.12, .06), (.145, .022), (.012, -.012))
+def deer_graze(): beast("c98d52", "f3e0bd", "7a5238", .108, .15, (.112, .068), (.138, .034), (.018, .014), None, spots=True)
 @model
-def wolf(): beast("5c5752", "38342f", "4a443e", .082, .14, (.095, .108), (.137, .098), (.05, -.04), False, .95, .026)
+def wolf(): beast("8f939d", "e6e8ee", "6c7080", .078, .14, (.090, .108), (.130, .098), (.062, -.018), None, .98, .034, .62)
 
 
 # --- Shapes for what others build ----------------------------------------------
@@ -833,13 +836,14 @@ def elf_roof(at, r, h, c="5a7f45", o="3b5a2f"):
     ball((at[0], at[1], at[2] + h), .009, gold(), 1)
 
 def elf_house(k):
-    w = plaster("ddd6c0", "b9b190")
+    w = plaster("fbf5e4", "e2d8bc")
     r = (.1, .088, .095)[k]
     round_((0, 0, 0), r * 1.05, .02, stone("9a9684", "6f6c5c", .6), None, 18)
     round_((0, 0, .02), r, .1, w, r * .92, 18)
     for a in range(6): beam((math.cos(a * 1.047) * r, math.sin(a * 1.047) * r, .015), (math.cos(a * 1.047) * r * .95, math.sin(a * 1.047) * r * .95, .125), .011, wood("7d6243", "57432c"))
-    elf_roof((0, 0, .11), r * 1.35, .17 + .02 * k, *(("5a7f45", "3b5a2f"), ("6f8a4a", "4c6431"), ("4c7a5c", "31543f"))[k])
-    opening((.0, -r * .98, .02), (.036, .065), "y", wood("6a4a2c", "4a321c")); ball((r * .98, -.01, .075), .014, warm(), 2)
+    elf_roof((0, 0, .11), r * 1.35, .17 + .02 * k, *(("7cbf72", "5a9c5c"), ("e6a3bd", "cc7f9f"), ("5fb8a4", "419684"))[k])
+    lathe((0, 0, .112), [(r * 1.50, -.004), (r * 1.54, .006), (r * 1.46, .014)], gold(), 18)
+    opening((.0, -r * .98, .02), (.036, .065), "y", wood("8a5e38", "664226")); ball((r * .98, -.01, .075), .014, warm(), 2)
     if k == 1: round_((.1, .07, 0), .045, .07, w, .042, 14); elf_roof((.1, .07, .07), .062, .1)
     moss((-r, -.05, 0), .024, k); moss((r * .7, .09, 0), .02, k + 9)
 
@@ -893,10 +897,11 @@ def dw(): return stone("b0b2b8", "85888f", 1.25)
 def slate(): return tiles("667286", "4a5364", .9)
 
 def dwarf_house(k):
+    roof = (tiles("4f7fb0", "35608e", .9), tiles("cf8344", "a8602c", .9), tiles("3f9a94", "2a7672", .9))[k]
     w, d, h = ((.2, .17, .1), (.22, .15, .09), (.17, .19, .12))[k]
     box((0, 0, 0), (w + .02, d + .02, .025), stone("6f727a", "4d5057")); box((0, 0, .02), (w, d, h), dw(), 0, .94)
     lathe((0, 0, 0), [(.0001, 0), (.0002, .0001)], dw(), 3)
-    hip((0, 0, .02 + h), (w * .94, d * .94), .075, slate(), 0, .015, .08)
+    box((0, 0, .012 + h), (w * .99, d * .99, .012), gold()); hip((0, 0, .024 + h), (w * .94, d * .94), .075, roof, 0, .015, .08)
     smoke_stack((-w * .28, d * .2, h), .042, .11, dw())
     ball((-w * .28, d * .2, h + .125), .012, warm(), 1)
     opening((0, -d / 2 + .001, .02), (.045, .06), "y", wood("5a3c22", "3d2815"), iron()); opening((w / 2 - .002, 0, .055), (.035, .03), "x", warm())
@@ -921,10 +926,10 @@ def dwarf_market():
 @model
 def dwarf_town_hall():
     s = dw()
-    box((0, 0, 0), (.8, .66, .06), stone("6f727a", "4d5057", 1.4)); box((0, .02, .06), (.6, .46, .3), s, 0, .95); hip((0, .02, .36), (.57, .44), .12, slate(), 0, .03, .2)
-    box((0, .02, .4), (.2, .2, .16), s); hip((0, .02, .56), (.2, .2), .14, tiles("a07a34", "765720"), 0, .02)
+    box((0, 0, 0), (.8, .66, .06), stone("6f727a", "4d5057", 1.4)); box((0, .02, .06), (.6, .46, .3), s, 0, .95); box((0, .02, .345), (.615, .475, .02), gold()); hip((0, .02, .362), (.57, .44), .12, tiles("4f7fb0", "35608e", .9), 0, .03, .2)
+    box((0, .02, .4), (.2, .2, .16), s); hip((0, .02, .56), (.2, .2), .14, tiles("e0a63c", "b87f24"), 0, .02)
     for x in (-.32, .32):
-        for y in (-.24, .28): box((x, y, .02), (.13, .13, .54), s, 0, .92); box((x, y, .56), (.15, .15, .035), s); hip((x, y, .595), (.11, .11), .05, slate(), 0, .01)
+        for y in (-.24, .28): box((x, y, .02), (.13, .13, .54), s, 0, .92); box((x, y, .56), (.15, .15, .035), gold()); hip((x, y, .595), (.12, .12), .10, tiles("4f7fb0", "35608e", .9), 0, .01); ball((x, y, .70), .016, gold(), 2)
     opening((0, -.215, .06), (.13, .19), "y", warm(), iron()); 
     for x in (-.17, .17): opening((x, -.21, .17), (.045, .08), "y", warm(), iron())
     for y in (-.08, .12): opening((.3, y, .17), (.045, .08), "x", warm(), iron())
@@ -934,7 +939,7 @@ def dwarf_town_hall():
 @model
 def dwarf_temple():
     s = dw()
-    for k in range(5): box((0, 0, k * .085), (.84 - k * .16, .84 - k * .16, .085), s, 0, .97)
+    for k in range(5): box((0, 0, k * .085), (.84 - k * .16, .84 - k * .16, .073), s, 0, .97); box((0, 0, k * .085 + .072), (.835 - k * .16, .835 - k * .16, .013), gold() if k % 2 == 0 else tiles("4f7fb0", "35608e"))
     for x, f in ((-.18, "y"), (.18, "y")): opening((x, -.415, .0), (.1, .075), f, warm(), iron())
     opening((0, -.42, 0), (.13, .08), "y", dark(), iron())
     for k in range(9): box((0, -.4 + k * .035, .0), (.14, .036, .03 + k * .04), stone("a3a6ad", "7a7d86"))
@@ -959,7 +964,7 @@ def orc_tent(at, r, h, c, o, seed, door=True):
     if door: y = at[1] - r * .93; mesh([[(at[0] - r * .3, y - .012, at[2]), (at[0] + r * .3, y - .012, at[2]), (at[0] + .0, at[1] - r * .47, at[2] + h * .5)]], dark())
 
 def orc_house(k):
-    c = (("8a4a34", "5e3022"), ("7a5a3a", "523a24"), ("94603c", "643e26"))[k]
+    c = (("c97256", "b04528"), ("d6a46a", "bb7a34"), ("b8503c", "8e3628"))[k]
     orc_tent((0, 0, 0), .115 + .008 * k, .2 + .015 * k, *c, k)
     if k != 1:
         for s in (-1, 1): bent([(s * .1, -.11, 0), (s * .125, -.13, .06), (s * .09, -.14, .12)], .012, .002, bone(), 5)
@@ -974,7 +979,7 @@ def orc_house_3(): orc_house(2)
 
 @model
 def orc_market():
-    for x, y, c, t in ((-.22, .18, "8a4a34", .1), (.23, .2, "7a5a3a", -.1), (.0, -.2, "9a3a28", .05)):
+    for x, y, c, t in ((-.22, .18, "c97256", .1), (.23, .2, "d6a46a", -.1), (.0, -.2, "b65a4e", .05)):
         for a in (-.13, .13):
             for b in (-.11, .11): bent([(x + a, y + b, 0), (x + a * 1.12, y + b * 1.12, .1), (x + a * .95, y + b * .95, .21)], .014, .008, bone(), 5)
         mesh([[(x - .17, y - .15, .17), (x + .17, y - .15, .19), (x + .17, y + .15, .22), (x - .17, y + .15, .24)], [(x - .17, y + .15, .236), (x + .17, y + .15, .216), (x + .17, y - .15, .186), (x - .17, y - .15, .166)]], hide(c))
@@ -984,18 +989,18 @@ def orc_market():
 
 @model
 def orc_town_hall():
-    orc_tent((0, .06, 0), .32, .52, "94442c", "632a1b", 2)
+    orc_tent((0, .06, 0), .32, .52, "c4614a", "9c4634", 2)
     for k in range(26):
         a = k * math.tau / 26
         if abs(a - 4.712) < .22: continue
-        p = Vector((math.cos(a) * .44, math.sin(a) * .44, 0)); h = .2 + .03 * ((k * 7) % 4); round_(p, .025, h, wood("6e5038", "4a3524"), .023, 7, True, False); round_((p.x, p.y, h), .023, .05, wood("9a7850", "705434"), .001, 7, True, False)
+        p = Vector((math.cos(a) * .44, math.sin(a) * .44, 0)); h = .2 + .03 * ((k * 7) % 4); round_(p, .025, h, wood("a27850", "7a5636"), .023, 7, True, False); round_((p.x, p.y, h), .023, .05, wood("9a7850", "705434"), .001, 7, True, False)
     for s in (-1, 1): bent([(s * .07, -.42, 0), (s * .19, -.45, .16), (s * .15, -.47, .32), (s * .04, -.48, .4)], .032, .004, bone())
     beam((0, .06, .5), (0, .06, .8), .012, wood()); mesh([[(0, .06, .79), (.17, .04, .75), (0, .06, .67)], [(0, .06, .67), (.17, .04, .75), (0, .06, .79)]], mat("fur", "a8281e"))
     for s in (-1, 1): beam((s * .2, -.44, 0), (s * .2, -.44, .2), .014, wood()); ball((s * .2, -.44, .215), .026, warm(), 1)
 
 @model
 def orc_temple():
-    for k in range(3): round_((0, 0, k * .035), .3 - k * .06, .036, stone("7a5c48", "523c2e"), None, 12)
+    for k in range(3): round_((0, 0, k * .035), .3 - k * .06, .036, stone("c08a64", "966444"), None, 12)
     for k in range(6):
         a = k * math.tau / 6 + .26; c, s = math.cos(a), math.sin(a)
         bent([(c * .36, s * .36, 0), (c * .46, s * .46, .22), (c * .4, s * .4, .45), (c * .2, s * .2, .62)], .042, .006, bone())
@@ -1333,13 +1338,18 @@ def tent():
 
 @model
 def soldier():
-    c, skin, st = mat("cloth", "ffffff"), mat("plain", "c89a78", "a87a5a"), iron()
-    for s in (-1, 1): bent([(s * .018, 0, .075), (s * .02, -.004, .04), (s * .02, 0, .0)], .013, .01, mat("plain", "4a3728", "33251a"), 6); ball((s * .02, -.008, .006), (.011, .018, .008), mat("plain", "33251a"), 1)
-    lathe((0, 0, .06), [(.038, 0), (.031, .035), (.034, .075), (.022, .095)], c, 10); lathe((0, 0, .085), [(.034, 0), (.037, .04), (.026, .068)], st, 10)
-    ball((0, 0, .172), .019, skin, 2); dome((0, 0, .172), .023, .026, st, 10, 4); bent([(0, .018, .196), (0, 0, .207), (0, -.014, .2)], .006, .005, c, 5)
-    bent([(-.034, 0, .142), (-.045, -.014, .115), (-.036, -.036, .108)], .011, .008, c, 6); bent([(.034, 0, .142), (.046, -.01, .115), (.042, -.032, .11)], .011, .008, c, 6)
-    ball((.042, -.036, .11), .009, skin, 1); beam((.042, -.037, 0), (.042, -.037, .27), .006, wood()); round_((.042, -.037, .27), .008, .035, st, .001, 6)
-    o = ball((-.04, -.046, .1), (.03, .006, .036), c, 2); ball((-.04, -.053, .1), .009, st, 1)
+    """Drawn small and round, with a head as large as the body."""
+    c, skin, st, dark = mat("cloth", "ffffff"), mat("plain", "f0c9a4", "e0b08a"), mat("metal", "dcdde2", "c0c2ca"), mat("plain", "2e2430")
+    for s in (-1, 1):
+        bent([(s * .017, 0, .068), (s * .019, -.002, .036), (s * .019, 0, .008)], .015, .012, mat("plain", "6a5648"), 7); ball((s * .019, -.009, .009), (.014, .022, .011), st, 2)
+        ball((s * .040, 0, .124), (.020, .020, .015), st, 2); bent([(s * .036, 0, .118), (s * .049, -.012, .096), (s * .043, -.034, .090)], .011, .010, c, 7); ball((s * .043, -.037, .090), .011, skin, 2)
+        ball((s * .0155, -.0375, .163), (.0055, .003, .0095), dark, 2)
+    lathe((0, 0, .058), [(.046, 0), (.034, .024), (.031, .045), (.026, .070), (.010, .078)], c, 14); lathe((0, 0, .088), [(.032, 0), (.037, .020), (.030, .040), (.012, .047)], st, 12)
+    ball((0, -.002, .167), (.040, .038, .036), skin, 3)
+    dome((0, .002, .170), .0445, .045, st, 14, 6); bent([(-.044, -.004, .172), (-.030, -.033, .184), (0, -.045, .188), (.030, -.033, .184), (.044, -.004, .172)], .006, .006, gold(), 6)
+    bent([(0, -.018, .214), (0, .008, .238), (0, .036, .226), (0, .054, .190)], .008, .013, c, 7)
+    beam((.043, -.046, 0), (.043, -.046, .27), .008, wood()); round_((.043, -.046, .265), .013, .045, st, .001, 6); ball((.043, -.046, .265), .010, gold(), 1)
+    ball((-.046, -.046, .094), (.034, .008, .040), gold(), 2); ball((-.046, -.050, .094), (.029, .008, .034), c, 2); ball((-.046, -.058, .094), .010, gold(), 1)
 
 @model
 def flag():
@@ -1397,13 +1407,15 @@ def meadow_4():
     boulder((-.1, .12, .01), .045, 3, "a8a294", "7d776a"); boulder((-.03, .16, .005), .026, 4, "a8a294", "7d776a")
 
 def person(skirt, hair, hat=None):
-    """In cloth of any colour."""
-    c, skin = mat("cloth", "ffffff"), mat("plain", "dba684", "b98564")
-    lathe((0, 0, 0), [(.019 if skirt else .014, 0), (.0135, .028), (.0145, .043), (.007, .052)], c, 8)
-    ball((0, 0, .061), .0098, skin, 1)
-    dome((0, .001, .062), .0112, .011, mat("plain", hair), 8, 3)
-    for s in (-1, 1): bent([(s * .013, 0, .046), (s * .018, -.003, .034), (s * .015, -.009, .026)], .0045, .0035, c, 5)
-    if hat: round_((0, 0, .066), .02, .002, mat("thatch", hat), None, 10); dome((0, 0, .067), .011, .009, mat("thatch", hat), 8, 3)
+    """In cloth of any colour, with a large head."""
+    c, skin, h, dark = mat("cloth", "ffffff"), mat("plain", "f3cda8", "e2b48e"), mat("plain", hair), mat("plain", "33262e")
+    lathe((0, 0, .006), [(.021 if skirt else .015, 0), (.0145, .020), (.0135, .032), (.006, .038)], c, 9)
+    for s in (-1, 1):
+        ball((s * .008, -.004, .004), (.006, .009, .005), mat("plain", "5a4234"), 1); bent([(s * .012, 0, .037), (s * .019, -.003, .027), (s * .016, -.010, .021)], .0052, .0042, c, 5)
+        ball((s * .0066, -.0158, .0570), (.0024, .0014, .0040), dark, 1)
+    ball((0, 0, .058), (.0172, .0165, .0160), skin, 2); dome((0, .0022, .0590), .0190, .0185, h, 10, 4)
+    if skirt: ball((0, .017, .050), (.013, .008, .018), h, 1)
+    if hat: round_((0, 0, .066), .030, .002, mat("thatch", hat), None, 12); dome((0, 0, .067), .0175, .014, mat("thatch", hat), 10, 3)
 
 @model
 def person_1(): person(False, "4a3222", "d9bb74")
@@ -1446,22 +1458,22 @@ def bird():
 # --- Other animals ----------------------------------------------------------------------------
 
 @model
-def antelope(): beast("b98549", "8f6236", "a07040", .125, .145, (.09, .2), (.128, .192), (.015, -.02), "straight", .9)
+def antelope(): beast("dcae7c", "fbeccb", "8a5a34", .116, .145, (.084, .192), (.120, .184), (.020, .010), "straight", .92)
 @model
-def antelope_graze(): beast("b98549", "8f6236", "a07040", .125, .145, (.12, .06), (.143, .02), (.015, -.02), "straight", .9)
+def antelope_graze(): beast("dcae7c", "fbeccb", "8a5a34", .116, .145, (.112, .068), (.136, .034), (.020, .010), "straight", .92)
 @model
-def reindeer(): beast("7a6a5c", "54483d", "5a4c40", .115, .16, (.1, .165), (.143, .152), (.012, -.012), True, 1.12)
+def reindeer(): beast("9a8478", "f0e8de", "5e4c46", .108, .16, (.094, .162), (.136, .150), (.016, .012), True, 1.12)
 @model
-def reindeer_graze(): beast("7a6a5c", "54483d", "5a4c40", .115, .16, (.12, .06), (.148, .02), (.012, -.012), True, 1.12)
+def reindeer_graze(): beast("9a8478", "f0e8de", "5e4c46", .108, .16, (.114, .068), (.142, .034), (.016, .012), True, 1.12)
 @model
-def snow_wolf(): beast("c9cdd2", "9ca3ab", "b4b9bf", .085, .145, (.098, .112), (.14, .1), (.055, -.04), False, 1.0, .026)
+def snow_wolf(): beast("e8eefa", "ffffff", "b9c6e0", .080, .145, (.094, .112), (.134, .102), (.066, -.016), None, 1.04, .034, .62)
 @model
 def lion():
-    beast("c29a5a", "93703c", "ab8548", .1, .17, (.105, .135), (.14, .122), (.09, -.05), False, 1.15, .012)
-    d = Vector((1, 1, 0)).normalized(); f = mat("fur", "7a4a22", "4f2d14")
-    rnd = random.Random(4)
-    for k in range(14): a = k * .449; s = Vector((-d.y, d.x, 0)); ball(d * (.094 - .012 * (k % 2)) + s * math.cos(a) * .026 + Vector((0, 0, .128 + math.sin(a) * .03)), (.021, .021, .024), f, 1)
-    ball(d * -.175 + Vector((0, 0, .058)), .012, f, 1)
+    beast("e6bd84", "fbe6b4", "c99a62", .096, .165, (.098, .132), (.134, .122), (.085, .010), None, 1.16, .016)
+    d = Vector((1, 1, 0)).normalized(); s = Vector((-d.y, d.x, 0)); f = mat("plain", "a86f4c")
+    for ring, (back, r, n) in enumerate(((.086, .038, 12), (.070, .044, 12), (.054, .036, 10))):
+        for k in range(n): a = (k + .5 * (ring % 2)) * math.tau / n; ball(d * back + s * math.cos(a) * r + Vector((0, 0, .130 + math.sin(a) * r)), (.017, .017, .018), f, 2)
+    ball(d * -.166 + Vector((0, 0, .118)), .016, f, 2)
 
 
 # --- Gods, in parts. Everything is cloth, so that each part can have its own colour. 1.8 units
