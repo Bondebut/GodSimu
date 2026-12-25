@@ -33,6 +33,8 @@ func _init() -> void:
 	for key: String in SURFACES:
 		ground.set_shader_parameter(key, SURFACES[key])
 	water.set_shader_parameter("noise", SURFACES.noise)
+	for material: ShaderMaterial in [ground, water]:
+		material.set_shader_parameter("clouds", SURFACES.noise)
 
 
 func setup(of: Node3D, scene: Dictionary) -> void:

@@ -13,6 +13,8 @@ uniform sampler2D soil : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D sand : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D cobble : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
+#include "res://sky.gdshaderinc"
+
 uniform float across = 160.0; // tiles in the height field
 uniform float margin = 48.0; // tiles before the region begins
 uniform float fine = 3.0; // corners of the height field to a tile
@@ -74,15 +76,16 @@ void fragment() {
 
 	// Grass, lusher here and drier there.
 	vec3 blades = cover(grass, spot, 3.7, 0.83, vec3(0.37, 0.42, 0.20));
-	blades = mix(vec3(dot(blades, vec3(0.3, 0.59, 0.11))) * vec3(1.02, 1.0, 0.78), blades, 0.78);
-	vec3 meadow = blades * mix(vec3(0.80, 0.90, 0.72), vec3(1.14, 1.06, 0.98), smoothstep(0.3, 0.7, wide.r));
-	meadow *= mix(0.88, 1.1, near.a) * mix(0.9, 1.1, tiny.b);
+	float blade = dot(blades, vec3(0.3, 0.59, 0.11)) / 0.38;
+	vec3 lush = mix(vec3(0.33, 0.46, 0.20), vec3(0.49, 0.56, 0.26), smoothstep(0.32, 0.68, wide.r));
+	lush = mix(lush, vec3(0.61, 0.60, 0.35), smoothstep(0.55, 0.75, near.a) * 0.45);
+	vec3 meadow = lush * mix(1.0, blade, 0.45) * mix(0.93, 1.07, tiny.b);
 	vec3 earth_ = cover(soil, spot, 2.9, 0.7, vec3(0.43, 0.37, 0.29)) * vec3(0.92, 1.0, 1.08);
 	vec3 tundra = mix(meadow * vec3(0.95, 0.88, 0.85), earth_ * 1.15, smoothstep(0.4, 0.62, near.r));
 	vec3 color = mix(meadow, tundra, edge(u.g, rough, 0.5, 0.2));
 	vec3 floor_ = cover(leaves, spot, 3.1, 0.8, vec3(0.30, 0.30, 0.17)) * 1.2;
-	color = mix(color, mix(meadow * 0.85, floor_ * 1.1, 0.5), edge(w.b, rough, 0.5, 0.25));
-	color *= mix(1.0, 0.8, smoothstep(0.15, 0.9, l.g)); // the shade under trees
+	color = mix(color, mix(meadow * 0.85, floor_ * 1.1, 0.35), edge(w.b, rough, 0.5, 0.25));
+	color *= mix(1.0, 0.78, smoothstep(0.15, 0.9, l.g)); // the shade under trees
 	color = mix(color, mix(floor_ * 1.1, vec3(0.16, 0.2, 0.13), smoothstep(0.5, 0.62, near.r)), edge(u.r, rough, 0.5, 0.2) * 0.85);
 	color *= land;
 	color = mix(color, texture(sand, spot / 4.3).rgb * mix(0.92, 1.08, tiny.b), edge(w.a, rough, 0.5, 0.2));
@@ -94,14 +97,14 @@ void fragment() {
 		float own = chance(strip);
 		float other = chance(strip + 7.3);
 		float along = own < 0.5 ? spot.x : spot.y;
-		along += (near.r - 0.5) * 0.12;
+		along += (near.r - 0.5) * 0.03;
 		float furrows = along * 9.0;
 		float clear_ = 1.0 - smoothstep(0.25, 0.7, fwidth(furrows));
 		float row = mix(0.5, 0.5 + 0.5 * cos(furrows * TAU), clear_);
-		vec3 earth = earth_ * mix(0.72, 1.12, row) * mix(vec3(1.0), land, 0.4);
+		vec3 earth = earth_ * mix(0.80, 1.10, row) * vec3(1.12, 1.0, 0.90);
 		vec3 plants = crop.rgb * mix(vec3(0.58, 0.56, 0.50), vec3(0.80, 0.66, 0.70), other);
-		plants *= mix(0.36, texture(grass, spot / 0.9).g, 0.8) * 2.5 * mix(0.6, 1.12, row);
-		float grown = u.b / max(field, 0.01) * crop.a * smoothstep(0.1, 0.6, row + 0.3 + (tiny.b - 0.5) * 0.8);
+		plants *= mix(0.36, texture(grass, spot / 0.9).g, 0.8) * 2.5 * mix(0.82, 1.10, row);
+		float grown = u.b / max(field, 0.01) * crop.a * smoothstep(0.1, 0.6, row + 0.55 + (tiny.b - 0.5) * 0.8);
 		vec3 tilled = mix(earth, plants, grown);
 		vec2 to = abs(fract(spot * vec2(1.0, 0.5)) - 0.5);
 		float side = max(to.x, 0.5 - (0.5 - to.y) * 2.0);
@@ -110,7 +113,7 @@ void fragment() {
 	}
 
 	// Trodden earth and stones where people live.
-	vec3 street = mix(earth_ * 1.25, texture(cobble, spot / 1.1).rgb, smoothstep(0.42, 0.56, near.r));
+	vec3 street = mix(earth_ * vec3(1.38, 1.42, 1.45), texture(cobble, spot / 1.1).rgb, smoothstep(0.42, 0.56, near.r));
 	color = mix(color, street, edge(l.r, rough * 0.9, 0.5, 0.18) * smoothstep(0.80, 0.50, near.g + (wide.b - 0.5) * 0.4) * 0.92);
 	vec3 stone = cover(rock, spot, 3.0, 0.9, vec3(0.45, 0.43, 0.40));
 	color = mix(color, stone * 0.95, edge(l.b, rough, 0.55, 0.2) * 0.35);
@@ -122,8 +125,9 @@ void fragment() {
 		vec2 side = abs(up.x) > abs(up.z) ? vec2(spot.y, high) : vec2(spot.x, high);
 		vec3 cliff = mix(stone, cover(rock, side, 2.1, 0.8, vec3(0.45, 0.43, 0.40)), wall);
 		cliff = mix(cliff, texture(rock, spot / 9.0).rgb, 0.3) * mix(vec3(0.90, 0.86, 0.80), vec3(1.08, 1.06, 1.04), wide.g);
-		cliff *= 0.86 + 0.14 * sin(high * 26.0 + near.r * 14.0 + wide.r * 9.0); // layers
-		cliff = mix(cliff, meadow * land * 0.85, smoothstep(0.80, 0.94, up.y + (near.r - 0.5) * 0.3) * smoothstep(1.5, 0.4, high) * 0.8);
+		cliff = mix(vec3(0.53, 0.52, 0.50), cliff, 0.6) * vec3(1.12, 1.12, 1.13);
+		cliff *= 0.93 + 0.07 * sin(high * 15.0 + near.r * 7.0 + wide.r * 9.0); // layers
+		cliff = mix(cliff, meadow * land * 0.85, smoothstep(0.74, 0.92, up.y + (near.r - 0.5) * 0.3) * smoothstep(1.7, 0.5, high));
 		color = mix(color, cliff, bare);
 	}
 	float line = 2.5 - snow * 2.1;
@@ -153,7 +157,7 @@ void fragment() {
 	vec3 slope = sign(turn) * (dFdx(bright) * one + dFdy(bright) * two);
 	NORMAL = normalize(abs(turn) * NORMAL - slope * smoothstep(45.0, 6.0, -VERTEX.z));
 
-	ALBEDO = pow(color, vec3(2.2));
+	ALBEDO = pow(color, vec3(2.2)) * under_clouds(tile);
 	ROUGHNESS = mix(0.95, 0.6, white);
 	SPECULAR = 0.25;
 	if (aim.w > 0.5) {

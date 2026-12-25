@@ -5,6 +5,8 @@ render_mode depth_draw_never, shadows_disabled;
 uniform sampler2D heights : filter_linear, repeat_disable;
 uniform sampler2D wet : filter_linear, repeat_disable;
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
+#include "res://sky.gdshaderinc"
+
 uniform float across = 160.0;
 uniform float margin = 48.0;
 uniform float level = -0.07;
@@ -28,11 +30,15 @@ void fragment() {
 	float far = clamp(length(VERTEX) / 60.0, 0.0, 1.0);
 	vec2 lean = (big * 0.5 + small * 0.4) * mix(0.8, 0.45, far) * mix(0.7, 1.1, open);
 	NORMAL = normalize((VIEW_MATRIX * vec4(lean.x, 1.0, lean.y, 0.0)).xyz);
-	vec3 river = mix(vec3(0.09, 0.14, 0.11), vec3(0.018, 0.085, 0.115), smoothstep(0.0, 0.25, deep));
-	ALBEDO = mix(river, vec3(0.010, 0.060, 0.115), open);
-	float foam = smoothstep(0.05, 0.0, deep + (small.x) * 0.06) * mix(0.18, 0.75, open);
-	ALBEDO = mix(ALBEDO, vec3(0.7), foam);
-	ALPHA = clamp(smoothstep(0.0, 0.16, deep) * 0.93 + foam, 0.0, 0.97);
+	vec3 river = mix(vec3(0.13, 0.40, 0.36), vec3(0.012, 0.150, 0.235), smoothstep(0.02, 0.42, deep));
+	ALBEDO = mix(river, vec3(0.006, 0.090, 0.200), open * smoothstep(0.1, 0.5, deep));
+	float wave = sin(deep * 60.0 + TIME * 1.1 + big.x * 9.0) * 0.5 + 0.5;
+	float foam = smoothstep(0.045, 0.0, deep + small.x * 0.05) * 0.75 + smoothstep(0.75, 1.0, wave) * smoothstep(0.16, 0.04, deep) * smoothstep(-0.05, 0.2, small.y) * 0.5;
+	// The sky lies on it the more, the flatter one looks.
+	float flat_ = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	ALBEDO = mix(ALBEDO, vec3(0.30, 0.55, 0.78), flat_ * 0.38);
+	ALBEDO = mix(ALBEDO, vec3(0.85), clamp(foam, 0.0, 1.0)) * under_clouds(spot);
+	ALPHA = clamp(mix(0.35, 0.95, smoothstep(0.0, 0.30, deep)) * smoothstep(0.0, 0.03, deep) + foam, 0.0, 0.97);
 	ROUGHNESS = mix(0.09, 0.22, far) + foam * 0.5;
 	SPECULAR = 0.42;
 }

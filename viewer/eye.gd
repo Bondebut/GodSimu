@@ -8,6 +8,7 @@ const FIRST := 21.0
 const LOWEST := 0.28 # radians above the horizon
 const HIGHEST := 1.35
 const SUNWARDS := Vector3(0.62, -0.78, -0.42) # the way the light goes
+const CLEAR := Color("b4d2ea") # the air far away
 const HASTE := 10.0 # how fast it follows
 
 @onready var world: Node3D = $"../World"
@@ -31,15 +32,15 @@ func _ready() -> void:
 	camera.far = 220
 	add_child(camera)
 	sun.basis = Basis.looking_at(SUNWARDS)
-	sun.light_color = Color(1.0, 0.93, 0.80)
+	sun.light_color = Color(1.0, 0.90, 0.72)
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.03
 	sun.shadow_normal_bias = 1.2
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if OS.has_feature("mobile") else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	add_child(sun)
 	var sky := ProceduralSkyMaterial.new()
-	sky.sky_top_color = Color("4f7fb5")
-	sky.sky_horizon_color = Color("a9c0d2")
+	sky.sky_top_color = Color("3f7fd0")
+	sky.sky_horizon_color = Color("b9d6ee")
 	sky.ground_horizon_color = Color("bccbd6")
 	sky.ground_bottom_color = Color("6f7768")
 	var e := Environment.new()
@@ -48,12 +49,21 @@ func _ready() -> void:
 	e.sky.sky_material = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	e.tonemap_exposure = 1.25
-	e.tonemap_white = 4.0
+	e.tonemap_exposure = 1.18
+	e.tonemap_white = 5.0
 	e.adjustment_enabled = true
-	e.adjustment_saturation = 0.86
+	e.adjustment_saturation = 0.97
+	e.adjustment_contrast = 1.03
+	e.glow_enabled = true
+	e.glow_intensity = 0.35
+	e.glow_bloom = 0.04
+	e.glow_hdr_threshold = 1.0
+	if not OS.has_feature("mobile"):
+		e.ssao_enabled = true
+		e.ssao_radius = 0.22
+		e.ssao_intensity = 0.9
 	e.fog_enabled = true
-	e.fog_light_color = Color("b9c8d4")
+	e.fog_light_color = CLEAR
 	e.fog_sun_scatter = 0.1
 	air.environment = e
 	add_child(air)
@@ -125,10 +135,10 @@ func place(at_once := false) -> void:
 	camera.look_at_from_position(at, middle)
 	sun.directional_shadow_max_distance = now_far * 2.2 + 6
 	var e := air.environment
-	e.fog_density = lerpf(0.004, 0.0011, clampf(now_far / 40, 0, 1)) * (1 + gloom * 1.5)
-	sun.light_energy = 1.9 * (1 - 0.55 * gloom)
-	e.ambient_light_energy = 0.95 - 0.15 * gloom
-	e.fog_light_color = Color("b9c8d4").lerp(Color("7f8a94"), gloom)
+	e.fog_density = lerpf(0.0022, 0.0006, clampf(now_far / 40, 0, 1)) * (1 + gloom * 1.5)
+	sun.light_energy = 2.25 * (1 - 0.55 * gloom)
+	e.ambient_light_energy = 0.85 - 0.15 * gloom
+	e.fog_light_color = CLEAR.lerp(Color("7f8a94"), gloom)
 
 
 func overcast(on: bool) -> void:

@@ -673,6 +673,7 @@ func _show(frame: Dictionary) -> void:
 	world.show_month(month, frame.drought)
 	effects.show_frame(frame)
 	herds.show_frame(frame)
+	world.life.show_people(int(frame.population))
 	var ruler: int = int(frame.globe.regions[int(scene.region)].ruler)
 	strip.show_frame(frame, scene, "ปีที่ %d %s%s" % [
 		day / int(scene.days_per_year) + 1, Text.SEASONS[month / 3], " วันที่ %d" % (day_of_year % 90 + 1) if live else "",

@@ -52,7 +52,7 @@ def wood(c="7a5a3c", o="5b412a", s=1.0): return mat("wood", c, o, s)
 def tiles(c="a4553a", o="7c3a28", s=1.0): return mat("tiles", c, o, s, 0.75)
 def plaster(c="d9cbb0", o="b8a688"): return mat("plaster", c, o)
 def dark(): return mat("plain", "1c1814", "120f0c")
-def glass(): return mat("plain", "3b4a55", "26323b", 1, 0.15)
+def glass(): return mat("plain", "6f93a8", "4d6d80", 1, 0.15)
 def iron(): return mat("plain", "4a4a4c", "2c2c2e", 1, 0.45, 0, 0.8)
 def gold(): return mat("plain", "d8a63c", "a87a22", 1, 0.3, 0, 1.0)
 
@@ -194,19 +194,19 @@ def opening(at, size, face, material, frame=None):
     box(at, s, material)
 
 
-def timbers(at, size, turn=0.0, posts=3, c="57402c"):
+def timbers(at, size, turn=0.0, posts=3, c="80603f"):
     """Beams on the outside of a plastered wall."""
     x, y, z = size[0] / 2 + .003, size[1] / 2 + .003, size[2]
-    m = wood(c, "3f2d1e")
+    m = wood(c, "62482f")
     def line(a, b): beam(*turned([a, b], at, turn), 0.016, m)
     for k in range(posts + 1):
         u = -x + 2 * x * k / posts
-        line((u, -y, 0), (u, -y, z))
+        for side in (-y, y): line((u, side, 0), (u, side, z))
     for v in (-y, 0, y):
-        line((x, v, 0), (x, v, z))
+        for side in (-x, x): line((side, v, 0), (side, v, z))
     for h in (0.01, z * .55, z - .008):
-        line((-x, -y, h), (x, -y, h)); line((x, -y, h), (x, y, h))
-    line((-x, -y, 0), (-x + 2 * x / posts, -y, z * .55)); line((x, -y, 0), (x - 2 * x / posts, -y, z * .55))
+        for s in (-1, 1): line((-x, s * y, h), (x, s * y, h)); line((s * x, -y, h), (s * x, y, h))
+    for side in (-y, y): line((-x, side, 0), (-x + 2 * x / posts, side, z * .55)); line((x, side, 0), (x - 2 * x / posts, side, z * .55))
 
 
 def barrel(at, r=0.03, c="8a6238"):
@@ -268,59 +268,117 @@ def cards(places, needles, c, o, middle, reach):
     return o_
 
 
-def leaves(blobs, count, size, c, o, seed, flat=0.0, scale=1.0):
-    """Clumps of leaves on the outside of round shapes. count: of single leaves."""
+def core(puffs, needles=False, sides=9, rings=5, share=.86):
+    """What fills a crown, so that nobody looks through it: a lumpy ball in every puff."""
+    faces, normals, depth = [], [], []
+    for at, r, open_ in puffs:
+        def spot(a, b):
+            up = math.pi * b / rings
+            lump = 1 + .10 * math.sin(a * 3 + at.x * 40) * math.sin(up * 2 + at.y * 40)
+            return Vector((math.cos(a) * math.sin(up), math.sin(a) * math.sin(up), math.cos(up))) * lump
+        for b in range(rings):
+            for a in range(sides):
+                q = [spot(math.tau * u / sides, v) for u, v in ((a, b + 1), (a + 1, b + 1), (a + 1, b), (a, b))]
+                faces.append([at + Vector((p.x * r.x, p.y * r.y, p.z * r.z)) * share for p in q])
+                for p in q:
+                    normals.append(p.normalized())
+                    depth.append(open_ * (.42 + .40 * (p.z * .5 + .5)))
+    o = mesh(faces, mat("needles" if needles else "leaf", "ffffff"))
+    o["round"] = [v for n in normals for v in n]
+    o["depth"] = depth
+    o["core"] = 1
+
+
+def tufts(puffs, count, size, c, o, seed):
+    """Tufts of leaves all over round puffs, each puff lit as the ball it is. puffs: [middle,
+    its radii, how open it lies]. count: of tufts."""
     rnd = random.Random(seed)
-    area = [b[1].x * b[1].z for b in blobs]
-    middle = sum((b[0] for b in blobs), Vector()) / len(blobs)
-    reach = max((b[0] - middle).length + b[1].x for b in blobs)
-    out = []
-    for at, radius in rnd.choices(blobs, area, k=max(3, count // 48)):
-        d = Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(.2, 1))).normalized()
-        spot = at + Vector((d.x * radius.x, d.y * radius.y, d.z * radius.z)) * rnd.uniform(.45, .85)
-        n = (d + Vector((rnd.gauss(0, .5), rnd.gauss(0, .5), rnd.gauss(.2, .4)))).normalized()
-        up = n.cross(Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1)))).normalized()
-        s = size * 4.4 * rnd.uniform(.75, 1.2)
-        out.append((spot, n, up, s, s))
-    return cards(out, False, c, o, middle, reach)
+    faces, normals, depth = [], [], []
+    whole = sum((p[1].x * p[1].z for p in puffs), 0)
+    for at, r, open_ in puffs:
+        n_ = max(4, round(count * r.x * r.z / whole))
+        for k in range(n_):  # evenly over the ball, but few below
+            z = 1 - 1.62 * (k + .5) / n_
+            a = k * 2.39996 + rnd.uniform(-.3, .3)
+            flat = math.sqrt(max(0, 1 - z * z))
+            d = Vector((math.cos(a) * flat, math.sin(a) * flat, z))
+            spot = at + Vector((d.x * r.x, d.y * r.y, d.z * r.z)) * rnd.uniform(.86, 1.02)
+            n = (d + Vector((rnd.gauss(0, .38), rnd.gauss(0, .38), rnd.gauss(0, .38)))).normalized()
+            up = n.cross(Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1)))).normalized()
+            s = size * rnd.uniform(.8, 1.25)
+            side = up.cross(n).normalized() * s
+            up = up * s
+            f = [spot - side - up, spot + side - up, spot + side + up, spot - side + up]
+            faces.append(f)
+            for p in f:
+                way = p - at
+                normals.append((Vector((way.x / r.x, way.y / r.y, way.z / r.z)).normalized() + d * .5).normalized())
+                depth.append(min(1, open_ * (.62 + .42 * (d.z * .5 + .5))))
+    m = mesh(faces, mat("leaf", c, o))
+    m["round"] = [v for n in normals for v in n]
+    m["depth"] = depth
 
 
 def broadleaf(seed, wide=1.0, tall=1.0, far=False):
+    """A trunk that forks, under a crown of large round puffs."""
     rnd = random.Random(seed)
-    bark = mat("rock", "6b5746", "43352a", .3)
-    round_((0, 0, 0), .034, .2, bark, .02, 5 if far else 8, True, False)
-    blobs = []
-    for k in range(16):  # widest a third of the way up
-        up = k / 15
-        a = k * 2.4 + rnd.random()
-        r = (.17 * (1 - up) ** .6 + .01) * wide * rnd.uniform(.75, 1.15)
-        z = (.17 + .33 * up) * tall
-        s = rnd.uniform(.07, .1) * (1.1 - .25 * up)
-        p = Vector((math.cos(a) * r, math.sin(a) * r, z))
-        if not far and k % 2 == 0: beam((0, 0, .1), p, .012, bark)
-        blobs.append((p, Vector((s * wide, s * wide, s * .85))))
-    leaves(blobs, 1300 if far else 6200, .029 if far else .0165, "ffffff", "ffffff", seed)
+    bark = mat("rock", "7d6650", "54432f", .3)
+    round_((0, 0, 0), .036, .22, bark, .02, 5 if far else 8, True, False)
+    puffs = [(Vector((0, 0, .37 * tall)), Vector((.15 * wide, .15 * wide, .14)), .8)]
+    for k in range(6):  # around the middle
+        a = k * math.tau / 6 + rnd.uniform(-.3, .3)
+        out, r = .135 * wide * rnd.uniform(.85, 1.15), rnd.uniform(.078, .108)
+        puffs.append((Vector((math.cos(a) * out, math.sin(a) * out, (.27 + rnd.uniform(-.03, .06)) * tall)), Vector((r * wide, r * wide, r * .86)), .82))
+    for k in range(4):  # and above
+        a = k * math.tau / 4 + rnd.uniform(-.4, .4)
+        out, r = .075 * wide * rnd.uniform(.8, 1.2), rnd.uniform(.075, .1)
+        puffs.append((Vector((math.cos(a) * out, math.sin(a) * out, (.42 + rnd.uniform(-.02, .05)) * tall)), Vector((r * wide, r * wide, r * .9)), 1.0))
+    if not far:
+        for p in puffs[1:7]: beam((0, 0, .12), p[0], .014, bark)
+    core(puffs, False, 6 if far else 9, 3 if far else 5)
+    tufts(puffs, 64 if far else 430, .060 if far else .031, "ffffff", "ffffff", seed)
+
+
+def leaves(blobs, count, size, c, o, seed, flat=0.0, scale=1.0):
+    """The leaves of something small. count: of single leaves."""
+    puffs = [(b[0], b[1], 1.0) for b in blobs]
+    tufts(puffs, max(8, count // 14), max(size * 2.2, .012), c, o, seed)
 
 
 def conifer(seed, tall=1.0, far=False):
+    """Tiers of drooping boughs, each darker underneath."""
     rnd = random.Random(seed)
-    round_((0, 0, 0), .026, .72 * tall, mat("rock", "63503c", "3f3024", .3), .003, 4 if far else 7, True, False)
-    out = []
-    layers = 5 if far else 11
+    round_((0, 0, 0), .026, .72 * tall, mat("rock", "70593f", "493727", .3), .003, 4 if far else 7, True, False)
+    out, heights = [], []
+    layers = 6 if far else 12
     for k in range(layers):
         f = k / (layers - 1)
-        z = (.15 + .6 * f) * tall
-        reach = (.2 * (1 - f) ** .85 + .03) * rnd.uniform(.9, 1.1)
-        n = 4 if far else round(6 * (1 - f) + 4)
+        z = (.17 + .6 * f) * tall
+        reach = (.205 * (1 - f) ** .9 + .032) * rnd.uniform(.92, 1.08)
+        n = 5 if far else round(7 * (1 - f) + 5)
         for j in range(n):
             a = j * math.tau / n + k * .9 + rnd.uniform(-.2, .2)
-            way = Vector((math.cos(a), math.sin(a), -.55)).normalized()
+            way = Vector((math.cos(a), math.sin(a), -.62)).normalized()
             side = Vector((-math.sin(a), math.cos(a), 0))
             long = reach * rnd.uniform(.9, 1.12)
-            out.append((Vector((0, 0, z)) + way * long * .5, side.cross(way).normalized(), way, long * (.75 if far else .46), long * .56))
+            out.append((Vector((0, 0, z)) + way * long * .5, side.cross(way).normalized(), way, long * (.75 if far else .5), long * .56))
     for a in (0, 1.57):  # the tip
-        out.append((Vector((0, 0, .75 * tall)), Vector((math.cos(a), math.sin(a), 0)), Vector((0, 0, -1)), .035, .07))
-    cards(out, True, "ffffff", "ffffff", Vector((0, 0, .3 * tall)), .3 * tall)
+        out.append((Vector((0, 0, .77 * tall)), Vector((math.cos(a), math.sin(a), 0)), Vector((0, 0, -1)), .035, .07))
+    o = cards(out, True, "ffffff", "ffffff", Vector((0, 0, .3 * tall)), .3 * tall)
+    normals, depth = [], []  # as if it were one cone, open at the ends of its boughs
+    for at, n, up, w, h in out:
+        side = up.cross(n).normalized() * w
+        for p in (at - side - up * h, at + side - up * h, at + side + up * h, at - side + up * h):
+            flat = Vector((p.x, p.y, 0))
+            normals += list((flat.normalized() * .85 + Vector((0, 0, .5))).normalized())
+            wide = .215 * (1 - min(1, max(0, p.z / tall - .12) / .68)) + .03
+            depth.append(min(1, .30 + .75 * min(1, flat.length / wide) ** 1.3))
+    o["round"], o["depth"] = normals, depth
+    tiers = 3 if far else 5
+    for k in range(tiers):
+        f = k / tiers
+        r = .13 * (1 - f) + .012
+        core([(Vector((0, 0, (.2 + .56 * f) * tall)), Vector((r, r, .13 * tall)), .55)], True, 6, 3, 1)
 
 
 @model
@@ -339,42 +397,102 @@ def pine_1_far(): conifer(1, far=True)
 
 # --- Houses -------------------------------------------------------------------
 
-def cottage(roof, wall, along, seed, annex=False):
+def swept(at, size, rise, material, wall, turn=0.0, over=.024, thick=.013):
+    """A steep roof whose foot flares out over the wall, its ridge along x before the turn."""
+    w, d = size[0] / 2, size[1] / 2
+    line = [(0, rise), (d * .55, rise * .40), (d, 0), (d + over, -rise * .13)]  # from the ridge down
+    faces = []
+    for s in (-1, 1):
+        for (y0, z0), (y1, z1) in zip(line, line[1:]):
+            top = [(-w - over, s * y0, z0 + thick), (w + over, s * y0, z0 + thick), (w + over, s * y1, z1 + thick), (-w - over, s * y1, z1 + thick)]
+            faces.append(top if s < 0 else top[::-1])
+            low = [(x, y, z - thick) for x, y, z in top]
+            faces.append(low[::-1] if s < 0 else low)
+            for a, b in ((0, 3), (1, 2)):
+                e = [top[a], low[a], low[b], top[b]]
+                faces.append(e if (s < 0) == (a == 0) else e[::-1])
+        y, z = s * line[-1][0], line[-1][1]
+        e = [(-w - over, y, z), (w + over, y, z), (w + over, y, z + thick), (-w - over, y, z + thick)]
+        faces.append(e if s < 0 else e[::-1])
+    mesh([turned(f, at, turn) for f in faces], material)
+    ends = []
+    for s in (-1, 1):
+        f = [(s * w, -d, 0), (s * w, d, 0), (s * w, d * .55, rise * .40), (s * w, 0, rise), (s * w, -d * .55, rise * .40)]
+        ends.append(f if s > 0 else f[::-1])
+    mesh([turned(f, at, turn) for f in ends], wall)
+    ridge = turned([(-w - over, 0, rise + thick), (w + over, 0, rise + thick)], at, turn)
+    beam(ridge[0], ridge[1], .012, material)
+
+
+def lit_window(at, size, face, shutters):
+    """A window with a warm light behind it, between shutters."""
+    opening(at, size, face, mat("plain", "e9b765", "c98a3a", 1, .4, .22), wood("8a6238", "6b4a2a"))
+    x, y, z = at
+    for s in (-1, 1):
+        off = s * (size[0] / 2 + .009)
+        if face == "y": box((x + off, y - .003, z), (.011, .005, size[1]), shutters)
+        else: box((x, y + off, z), (.005, .011, size[1]), shutters)
+
+
+def cottage(roof, wall, along, seed, annex=False, floors=1, shutters="4f7a68"):
     turn = 0 if along == "x" else math.pi / 2
-    w, d, h = .2, .135, .085
-    size = (w, d) if along == "x" else (d, w)
-    box((0, 0, 0), (size[0] + .012, size[1] + .012, .018), stone("8a8375", "68624f", .6))
-    box((0, 0, .015), (*size, h), wall)
-    timbers((0, 0, .015), (*size, h), 0, 3 if along == "x" else 2)
-    gable((0, 0, .015 + h), (w, d), .088, roof, wall, turn, .022)
-    fx, fy = size[0] / 2, -size[1] / 2
-    door = wood("5b3f28", "432d1c")
+    w, d, h = .205, .145, .072
+    paint = wood(shutters, shutters)
+    def size(grow=0): return (w + grow, d + grow) if along == "x" else (d + grow, w + grow)
+    box((0, 0, 0), (*size(.014), .02), stone("a59d8c", "7e7665", .6))
+    z = .018
+    for k in range(floors):  # each stands out a little over the one below
+        grow = .014 * k
+        box((0, 0, z), (*size(grow), h), stone("b5ab97", "8f8672", .7) if floors > 1 and k == 0 else wall)
+        if floors == 1 or k > 0: timbers((0, 0, z), (*size(grow), h), 0, 3 if along == "x" else 2, "8a6442")
+        z += h
+    grow = .014 * (floors - 1)
+    swept((0, 0, z), (w + grow, d + grow), .115, roof, wall, turn)
+    fx, fy = size()[0] / 2, -size()[1] / 2
+    door = wood("8a5a34", "6b4326")
+    top = z - h + .026
     if along == "x":
-        opening((-.03, fy, .017), (.032, .058), "y", door); opening((.05, fy, .045), (.03, .026), "y", glass())
-        opening((fx, 0, .045), (.03, .026), "x", glass())
+        opening((-.035, fy, .018), (.032, .055), "y", door)
+        box((-.035, fy - .014, .076), (.052, .03, .006), roof, 0)
+        lit_window((.045, fy, .04), (.026, .026), "y", paint)
+        lit_window((fx, 0, .04), (.026, .026), "x", paint)
+        if floors > 1:
+            for x in (-.05, .05): lit_window((x, fy - grow / 2, top), (.024, .026), "y", paint)
+            lit_window((fx + grow / 2, 0, top), (.024, .026), "x", paint)
     else:
-        opening((fx, .03, .017), (.032, .058), "x", door); opening((fx, -.05, .045), (.03, .026), "x", glass())
-        opening((0, fy, .05), (.028, .026), "y", glass())
-    c = (-.05, .025) if along == "x" else (-.025, .05)
-    smoke_stack((*c, .13), .026, .065, stone("8d8577", "6a6458", .5))
+        opening((fx, .035, .018), (.032, .055), "x", door)
+        box((fx + .014, .035, .076), (.03, .052, .006), roof, 0)
+        lit_window((fx, -.045, .04), (.026, .026), "x", paint)
+        lit_window((0, fy, .04), (.026, .026), "y", paint)
+        if floors > 1:
+            for y in (-.05, .05): lit_window((fx + grow / 2, y, top), (.024, .026), "x", paint)
+            lit_window((0, fy - grow / 2, top), (.024, .026), "y", paint)
+    for s in (-1, 1):  # and on the sides that look away
+        if along == "x":
+            lit_window((s * .05, -fy, .04), (.026, .026), "y", paint)
+            if floors > 1: lit_window((s * .05, -fy + grow / 2, top), (.024, .026), "y", paint)
+        else:
+            lit_window((-fx, s * .045, .04), (.026, .026), "x", paint)
+            if floors > 1: lit_window((-fx - grow / 2, s * .05, top), (.024, .026), "x", paint)
+    c = (-.055, .03) if along == "x" else (-.03, .055)
+    smoke_stack((*c, z + .03), .026, .085, stone("a0978a", "787064", .5))
     if annex:
-        box((-.0, .0, 0), (.001, .001, .001), wall)
-        p = (-.13, -.0) if along == "x" else (0, .13)
-        box((*p, 0), (.08, .1, .05), wood("866546", "654930")); hip((*p, .05), (.08, .1), .035, mat("thatch", "a58d58", "76623a"), 0, .012)
-    rnd = random.Random(seed)
-    bush((size[0] / 2 + .025, -size[1] / 2 + .02, 0), .022, seed)
-    if seed % 2: barrel((-size[0] / 2 + .02, -size[1] / 2 - .025, 0), .012)
+        p = (-.135, 0) if along == "x" else (0, .135)
+        box((*p, 0), (.075, .1, .05), wood("a07a52", "7d5c3b")); hip((*p, .05), (.075, .1), .038, mat("thatch", "c9ab69", "94793f"), 0, .012)
+    bush((size()[0] / 2 + .02, -size()[1] / 2 - .012, 0), .024, seed, "7da03f", "567a2a")
+    bush((-size()[0] / 2 - .016, -size()[1] / 2 + .01, 0), .018, seed + 9, "8aa844", "5f8030")
+    if seed % 2: barrel((-size()[0] / 2 + .02, -size()[1] / 2 - .025, 0), .012)
 
 @model
-def house_1(): cottage(tiles("a85a3e", "84402b", .75), plaster(), "x", 1)
+def house_1(): cottage(tiles("c07850", "9a5636", .75), plaster("f0e2c6", "d8c39b"), "x", 1, floors=2)
 @model
-def house_2(): cottage(tiles("98503a", "743726", .75), plaster("d2c09c", "ab9672"), "x", 2, True)
+def house_2(): cottage(tiles("b36a47", "8a4c30", .75), plaster("ecd9b4", "cfb585"), "x", 2, True, shutters="a5503c")
 @model
-def house_3(): cottage(tiles("b06a48", "8a4a30", .75), plaster("ddd2bd", "bdaf92"), "y", 3)
+def house_3(): cottage(tiles("cc8a5c", "a5653f", .75), plaster("f3e8d2", "dccbaa"), "y", 3, floors=2, shutters="47708c")
 @model
-def house_4(): cottage(mat("thatch", "a8905c", "6f5c37"), plaster("cbb894", "a5916c"), "x", 4)
+def house_4(): cottage(mat("thatch", "d1b06a", "94773e"), plaster("ead6ae", "cdb283"), "x", 4)
 @model
-def house_5(): cottage(tiles("8f5240", "6b3a2c", .75), stone("a39a88", "7f7767", .7), "y", 5, True)
+def house_5(): cottage(tiles("a96046", "804433", .75), stone("b9ae99", "8f8571", .7), "y", 5, True, shutters="b08a3c")
 
 
 # --- Buildings ----------------------------------------------------------------
@@ -1237,6 +1355,94 @@ def sword():
     beam((-.075, 0, .155), (.075, 0, .155), .018, gold()); round_((0, 0, .05), .012, .1, wood("5a3c22"), None, 8); ball((0, 0, .04), .018, gold(), 2)
 
 
+# --- What grows and lives between the houses ------------------------------------------
+
+def upright(places, c, row=False):
+    """Pictures of grass or corn that stand up. places: [middle of the foot, the way along,
+    half its width, its height, a lean]."""
+    faces, normals = [], []
+    for at, along, w, h, lean in places:
+        at, along = Vector(at), Vector(along).normalized() * w
+        top = Vector((lean[0], lean[1], h))
+        faces.append([at - along, at + along, at + along + top, at - along + top])
+        normals += [(0, 0, 1)] * 4
+    o = mesh(faces, mat("needles" if row else "leaf", c))
+    o["round"] = [v for n in normals for v in n]
+    o["depth"] = [v for _ in faces for v in (.35, .35, 1, 1)]
+    o["foot"] = 1
+
+@model
+def corn():
+    """A tile of it, in rows along x."""
+    rnd = random.Random(2)
+    upright([((0, -.5 + (k + .5) / 13, 0), (1, rnd.uniform(-.015, .015), 0), .5, rnd.uniform(.058, .07), (0, rnd.uniform(-.02, .03))) for k in range(13)], "ffffff", True)
+
+def tussocks(seed, flowers):
+    rnd = random.Random(seed)
+    upright([((rnd.uniform(-.48, .48), rnd.uniform(-.48, .48), -.004), (rnd.gauss(0, 1), rnd.gauss(0, 1), 0), rnd.uniform(.028, .045), rnd.uniform(.035, .06), (rnd.uniform(-.01, .01), rnd.uniform(-.01, .01))) for _ in range(26)], "9aa650")
+    for _ in range(9 if flowers else 0):
+        x, y = rnd.gauss(.1, .16), rnd.gauss(0, .16)
+        ball((x, y, .03), .0065, mat("plain", rnd.choice(["f6efe0", "f2c53d", "d9566b", "8f7bd6"])), 1)
+
+@model
+def meadow_1(): tussocks(1, False)
+@model
+def meadow_2(): tussocks(2, True)
+@model
+def meadow_3():
+    bush((.12, .1, 0), .055, 4, "7da03f", "567a2a"); bush((.2, .04, 0), .04, 5, "8aa844", "5f8030")
+@model
+def meadow_4():
+    tussocks(4, True)
+    boulder((-.1, .12, .01), .045, 3, "a8a294", "7d776a"); boulder((-.03, .16, .005), .026, 4, "a8a294", "7d776a")
+
+def person(skirt, hair, hat=None):
+    """In cloth of any colour."""
+    c, skin = mat("cloth", "ffffff"), mat("plain", "dba684", "b98564")
+    lathe((0, 0, 0), [(.019 if skirt else .014, 0), (.0135, .028), (.0145, .043), (.007, .052)], c, 8)
+    ball((0, 0, .061), .0098, skin, 1)
+    dome((0, .001, .062), .0112, .011, mat("plain", hair), 8, 3)
+    for s in (-1, 1): bent([(s * .013, 0, .046), (s * .018, -.003, .034), (s * .015, -.009, .026)], .0045, .0035, c, 5)
+    if hat: round_((0, 0, .066), .02, .002, mat("thatch", hat), None, 10); dome((0, 0, .067), .011, .009, mat("thatch", hat), 8, 3)
+
+@model
+def person_1(): person(False, "4a3222", "d9bb74")
+@model
+def person_2(): person(True, "7a4a28")
+
+@model
+def boat():
+    """Its bow towards x."""
+    w = wood("9a6b3f", "6f4a2a")
+    n = 8
+    ribs = []
+    for k in range(n + 1):
+        t = k / n * 2 - 1
+        half = .055 * (1 - abs(t) ** 2.4) ** .6 + .002
+        up = .02 * t * t
+        ribs.append([(t * .17, -half, .045 + up), (t * .165, -half * .6, .005 + up), (t * .16, 0, -.012 + up), (t * .165, half * .6, .005 + up), (t * .17, half, .045 + up)])
+    skin_ = [[ribs[k][j], ribs[k][j + 1], ribs[k + 1][j + 1], ribs[k + 1][j]] for k in range(n) for j in range(4)]
+    mesh(skin_, w); mesh([f[::-1] for f in skin_], w)
+    box((0, 0, .012), (.2, .06, .006), w); box((-.05, 0, .035), (.02, .09, .005), w); box((.08, 0, .035), (.02, .07, .005), w)
+    beam((.02, 0, .01), (.02, 0, .27), .009, w); beam((.03, -.075, .235), (.03, .075, .235), .007, w)
+    f = []
+    for k in range(6):
+        y0, y1 = -.07 + .14 * k / 6, -.07 + .14 * (k + 1) / 6
+        b = lambda y: .035 * (1 - (y / .08) ** 2)
+        for z0, z1, s0, s1 in ((.23, .16, 0, 1), (.16, .085, 1, .3)):
+            f.append([(.032 + b(y0) * s0, y0, z0), (.032 + b(y0) * s1, y0, z1), (.032 + b(y1) * s1, y1, z1), (.032 + b(y1) * s0, y1, z0)])
+    sail = mat("cloth", "fff6e2")
+    mesh(f, sail); mesh([q[::-1] for q in f], sail)
+    barrel((-.1, 0, .018), .014); crate((-.02, .012, .018), .025)
+
+@model
+def bird():
+    """Flying towards x with its wings half up."""
+    c = mat("plain", "f4f2ec", "d5d2c8", 1, .8, .25)
+    f = [[(.03, 0, .004), (-.012, 0, .004), (-.022, .075, .03), (-.008, .07, .028)], [(.03, 0, .004), (-.008, -.07, .028), (-.022, -.075, .03), (-.012, 0, .004)]]
+    mesh(f, c); mesh([q[::-1] for q in f], c); ball((0, 0, 0), (.04, .008, .007), c, 1)
+
+
 # --- Other animals ----------------------------------------------------------------------------
 
 @model
@@ -1529,6 +1735,8 @@ def write(name, out):
                     n = Vector(round_n[l * 3:l * 3 + 3])
                     q = l % 4
                     st = ((.0 if q in (0, 3) else .5) + (.5 if i["kind"] == "needles" else 0), 1.0 if q < 2 else 0.0)
+                    if o.get("foot"): st = ((0 if q in (0, 3) else .5) + (.5 if i["kind"] == "needles" else 0), 1.0 if q < 2 else 0.0)
+                    if o.get("core"): st = (-.75 if i["kind"] == "needles" else -.25, .5)  # no picture
                     leafy.append((*p, *n, *u, 1, *st, 0, depth[l], *i["color"], 1))
                 else:
                     n = (turn @ corners[l].vector).normalized()
@@ -1538,7 +1746,7 @@ def write(name, out):
     rnd = random.Random(3)
     rays = [Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1))).normalized() for _ in range(40)]
     tree = BVHTree.FromPolygons(whole, faces) if faces else None
-    parts = []
+    parts, named = [], []
     for rows in (solid, leafy):
         if not rows: continue
         a = np.array(rows, float)
@@ -1550,6 +1758,7 @@ def write(name, out):
         a[:, 3:] = np.round(a[:, 3:], 3)
         some, index = np.unique(a, axis=0, return_inverse=True)
         parts.append((some, index.reshape(-1)))
+        named.append("solid" if rows is solid else "leafy")
     def turned_(v): return np.stack([v[:, 0], v[:, 2], -v[:, 1]], 1)
     blob, views, access, prims = b"", [], [], []
     def put(data, kind, code, target, bounds=False):
@@ -1569,7 +1778,7 @@ def write(name, out):
                   TEXCOORD_1=put(f(a[:, 12:14]), "VEC2", 5126, 34962), COLOR_0=put(np.round(np.clip(a[:, 14:18], 0, 1) * 65535).astype("<u2"), "VEC4", 5123, 34962))
         prims.append(dict(attributes=at, indices=put(index.astype("<u2"), "SCALAR", 5123, 34963) if len(a) < 65535 else put(index.astype("<u4"), "SCALAR", 5125, 34963), material=k))
     doc = dict(asset=dict(version="2.0"), scene=0, scenes=[dict(nodes=[0])], nodes=[dict(mesh=0, name=name)], meshes=[dict(name=name, primitives=prims)],
-               materials=[dict(name=n) for n in ("solid", "leafy")][:len(prims)], buffers=[dict(byteLength=len(blob))], bufferViews=views, accessors=access)
+               materials=[dict(name=n) for n in named], buffers=[dict(byteLength=len(blob))], bufferViews=views, accessors=access)
     text = json.dumps(doc, separators=(",", ":")).encode()
     text += b" " * (-len(text) % 4)
     with open(os.path.join(out, name + ".glb"), "wb") as f_:
