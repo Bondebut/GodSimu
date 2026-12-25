@@ -1483,20 +1483,6 @@ def torso(rows, folds=0.0, seed=0, sides=40, material=None):
         rings.append([Vector((math.cos(a) * w * (1 + t * .09 * math.sin(a * 11 + seed + z * 1.5)), -f + math.sin(a) * d * (1 + t * .09 * math.sin(a * 11 + seed + z * 1.5)), z)) for a in (k * math.tau / sides for k in range(sides))])
     mesh([[a[k], a[(k + 1) % sides], b[(k + 1) % sides], b[k]] for a, b in zip(rings, rings[1:]) for k in range(sides)], material or C(), True)
 
-def sleeves(r0, r1, m=None):
-    for s in (-1, 1): bent([(s * .2, 0, 1.43), (s * .285, -.01, 1.24), (s * .3, -.07, 1.05), (s * .27, -.19, .97)], r0, r1, m or C(), 14)
-
-@model
-def god_robe():
-    torso([(0, .40, .34, 0), (.03, .39, .335, 0), (.3, .32, .27, 0), (.65, .245, .19, 0), (.98, .19, .135, 0), (1.12, .185, .13, .005), (1.3, .215, .145, .01), (1.42, .215, .125, .005), (1.49, .13, .09, 0), (1.52, .07, .065, 0)], 1.0)
-    sleeves(.075, .105)
-@model
-def god_robe_trim():
-    for z, w, d in ((1.0, .195, .14), (1.035, .195, .14)): bent([(math.cos(k * .3927) * w, math.sin(k * .3927) * d, z) for k in range(17)], .017, .017, C(), 6)
-    torso([(1.4, .222, .135, .005), (1.44, .2, .125, .005), (1.5, .115, .092, 0), (1.525, .085, .078, 0)])
-    n = 8
-    for k in range(n): z0, z1 = .04 + k * .115, .04 + (k + 1) * .115; f = lambda z: -(.345 - .21 * min(z / .98, 1) ** .8) - .012; mesh([[(-.05, f(z0), z0), (.05, f(z0), z0), (.045, f(z1), z1), (-.045, f(z1), z1)]], C())
-    bent([(math.cos(k * .3927) * .405, math.sin(k * .3927) * .345, .03) for k in range(17)], .014, .014, C(), 6)
 
 def hand(at, palm, s):
     ball(at, (.021, .026, .015), C(), 2)
@@ -1531,7 +1517,7 @@ def cape(z0, z1, w0, w1, y0, y1, m, n=26, rows=12):
     return g
 
 @model
-def god_dress():
+def god_robe_f():
     """What is of the god's own colour: a bodice, a short pleated skirt, boots and a long cape."""
     torso([(.96, .116, .088, 0), (1.01, .098, .076, .002), (1.06, .096, .076, .004), (1.13, .112, .090, .012), (1.21, .138, .114, .026), (1.27, .142, .116, .026), (1.33, .138, .094, .012), (1.38, .126, .070, .004), (1.41, .088, .056, .002), (1.435, .040, .040, .001)])
     pleated(1.0, .70, .118, .300, 14, .10, C("dcdcdc"), back=.05)
@@ -1542,15 +1528,15 @@ def god_dress():
         ball((s * .152, 0, 1.385), (.052, .050, .040), C(), 3)
 
 @model
-def god_dress_white():
+def god_robe_f_second():
     pleated(.995, .655, .110, .285, 18, .09, mat("cloth", "ffffff", "f4f4f4"), back=.05)
-    torso([(1.12, .060, .098, .028), (1.22, .070, .122, .034), (1.33, .070, .098, .018), (1.41, .055, .062, .006), (1.455, .044, .048, .002)])
+    torso([(1.04, .050, .092, .012), (1.12, .058, .104, .026), (1.21, .070, .128, .036), (1.27, .072, .130, .036), (1.33, .070, .110, .022), (1.39, .062, .080, .010), (1.455, .044, .048, .002)])
     for s in (-1, 1):  # sleeves that open like bells
         a = [Vector(p) for p in ARMS[s]]
         bent([a[0].lerp(a[1], .62), a[1], a[1].lerp(a[2], .55), a[2], a[2].lerp(a[3], .62)], .040, .082, mat("cloth", "ffffff", "f4f4f4"), 18)
 
 @model
-def god_dress_trim():
+def god_robe_f_trim():
     ring = lambda z, w, d, r, y=0: bent([(math.cos(k * .2618) * w, math.sin(k * .2618) * d - y, z) for k in range(25)], r, r, C(), 6)
     pleated(1.0, .70, .118, .300, 14, .10, C(), 2, back=.05, start=.91, over=1.012)
     ring(1.0, .108, .086, .013); ring(1.03, .101, .081, .007); ring(1.452, .046, .050, .008)
@@ -1569,50 +1555,197 @@ def god_dress_trim():
     bent(edge, .011, .011, C(), 6)
 
 @model
-def god_dress_skin():
+def god_robe_f_skin():
     round_((0, .002, 1.38), .036, .20, C(), .034, 16)
     for s in (-1, 1):
         a = ARMS[s]; bent(a, .036, .021, C(), 12)
         hand(a[3], (-.35, .95) if s > 0 else (-.3, -.95), s)
         bent([(s * .060, 0, .84), (s * .062, -.010, .60), (s * .062, -.012, .38)], .076, .046, C(), 16)
 
-@model
-def god_armour():
-    torso([(.62, .235, .185, 0), (.8, .215, .165, 0), (.98, .185, .135, 0)], .5)
-    m = mat("metal", "ffffff"); torso([(.96, .185, .14, 0), (1.05, .18, .14, .005), (1.2, .215, .16, .015), (1.34, .232, .165, .02), (1.43, .2, .125, .01), (1.5, .1, .085, 0)], 0, 0, 32, m)
+# --- Outfits: each has its own colour, a second one, trimmings and what is bare --------
+
+LEGS = {"f": (.062, .046), "m": (.074, .056)}
+ARMS_M = {1: [(.178, 0, 1.40), (.250, -.01, 1.21), (.275, -.12, 1.10), (.262, -.245, 1.165)], -1: [(-.178, 0, 1.40), (-.250, .01, 1.20), (-.278, -.0, 1.03), (-.292, -.05, .90)]}
+def arms(who): return ARMS if who == "f" else ARMS_M
+
+def bare(who, legs=True, high=.84):
+    """Neck, arms and hands, and the legs above the boots."""
+    x, thick = LEGS[who]; big = 1 if who == "f" else 1.28
+    round_((0, .002, 1.36), .036 * big, .22, C(), .034 * big, 16)
     for s in (-1, 1):
-        for k in range(3): ball((s * (.235 + k * .022), 0, 1.44 - k * .055), (.1 - k * .008, .1 - k * .006, .05), m, 3)
-        bent([(s * .24, 0, 1.38), (s * .29, -.01, 1.22), (s * .3, -.07, 1.06), (s * .27, -.19, .98)], .055, .046, m, 12)
-        bent([(s * .1, 0, .72), (s * .11, -.02, .46), (s * .11, 0, .1), (s * .11, -.01, .03)], .095, .062, m, 14); ball((s * .11, -.05, .035), (.062, .12, .045), m, 3); ball((s * .11, -.055, .47), .06, m, 2)
-    for k in range(9): a = -math.pi / 2 + (k - 4) * .42; box((math.cos(a) * .2, math.sin(a) * .155, .72), (.085, .02, .26), m, a + math.pi / 2, 1.0)
-@model
-def god_armour_trim():
-    ball((0, -.185, 1.3), (.05, .02, .05), C(), 3); bent([(math.cos(k * .3927) * .195, math.sin(k * .3927) * .15, .98) for k in range(17)], .02, .02, C(), 6)
-    f = [[Vector((-.2 - .14 * k / 9, .15 + .13 * (k / 9) ** .7, 1.44 - k * .15)), Vector((.2 + .14 * k / 9, .15 + .13 * (k / 9) ** .7, 1.44 - k * .15))] for k in range(10)]
-    n = 14; g = [[a.lerp(b, j / n) + Vector((0, .03 * math.sin(j * 1.7) * i / 9 + .03 * math.sin(j / n * math.pi), 0)) for j in range(n + 1)] for i, (a, b) in enumerate(f)]
-    q = [[g[i][j], g[i][j + 1], g[i + 1][j + 1], g[i + 1][j]] for i in range(9) for j in range(n)]; mesh(q, C(), True); mesh([x[::-1] for x in q], C(), True)
+        a = arms(who)[s]; bent(a, .036 * big, .021 * big, C(), 12)
+        hand(a[3], (-.35, .95) if s > 0 else (-.3, -.95), s)
+        if legs: bent([(s * x * .97, 0, high), (s * x, -.010, .60), (s * x, -.012, .38)], .076, thick, C(), 16)
+
+def boots(who, m, top=.40, wide=1.0):
+    x, thick = LEGS[who]
+    for s in (-1, 1):
+        bent([(s * x, -.012, top), (s * x * 1.03, .006, .25), (s * x * 1.03, .006, .10), (s * x * 1.03, 0, .05)], (thick + .010) * wide, thick * .84 * wide, m, 16)
+        ball((s * x * 1.06, -.037, .030), (thick * .74 * wide, .083, .032), m, 3)
+
+def round_band(who, z, r, w, m, dy=-.008):
+    x, _ = LEGS[who]
+    for s in (-1, 1): bent([(s * x + math.cos(k * .3927) * r, dy + math.sin(k * .3927) * r, z) for k in range(17)], w, w, m, 6)
+
+def band(z, w, d, r, m, y=0): bent([(math.cos(k * .2618) * w, math.sin(k * .2618) * d - y, z) for k in range(25)], r, r, m, 6)
+
+def cuff(who, along, r, w, m):
+    for s in (-1, 1):
+        a = [Vector(p) for p in arms(who)[s]]; c = a[2].lerp(a[3], along); on = (a[3] - a[2]).normalized(); u = on.cross(Vector((1, 0, 0))).normalized(); v = on.cross(u)
+        bent([c + (u * math.cos(k * .3927) + v * math.sin(k * .3927)) * r for k in range(17)], w, w, m, 6)
+
+def sleeve(who, r0, r1, m, start=0.0, end=.62):
+    for s in (-1, 1):
+        a = [Vector(p) for p in arms(who)[s]]
+        bent([a[0].lerp(a[1], start), a[0].lerp(a[1], .62), a[1], a[1].lerp(a[2], .55), a[2], a[2].lerp(a[3], end)], r0, r1, m, 18)
+
+CHEST_M = [(.94, .124, .094, 0), (1.0, .118, .088, 0), (1.08, .124, .092, .002), (1.2, .152, .112, .012), (1.29, .172, .122, .018), (1.36, .176, .108, .010), (1.405, .150, .076, .004), (1.435, .085, .055, .002)]
+CHEST_F = [(.96, .116, .088, 0), (1.01, .098, .076, .002), (1.06, .096, .076, .004), (1.13, .112, .090, .012), (1.21, .138, .114, .026), (1.27, .142, .116, .026), (1.33, .138, .094, .012), (1.38, .126, .070, .004), (1.41, .088, .056, .002), (1.435, .040, .040, .001)]
+def chest(who, m, over=1.0, low=0, high=9):
+    torso([(z, w * over, d * over, y) for z, w, d, y in (CHEST_F if who == "f" else CHEST_M) if low <= z <= high], 0, 0, 40, m)
+
+def trousers(m, end=.42):
+    for s in (-1, 1): bent([(s * .052, 0, .95), (s * .070, -.004, .84), (s * .076, -.006, .76), (s * .078, -.010, .56), (s * .077, -.008, end)], .080, .056, m, 18)
+
+def coat(z0, z1, r0, r1, gap, m, flat=.80, folds=7, start=0.0, over=1.0, rows=10, n=60, edge=None):
+    """The lower part of a long coat, open in front. With edge it is only a strip along its border."""
+    def at(t, u):
+        a = -math.pi / 2 + gap * (1 + .5 * t) + (math.tau - 2 * gap * (1 + .5 * t)) * u
+        r = (r0 + (r1 - r0) * t ** .85) * over * (1 + .05 * t * math.sin(u * math.tau * folds))
+        return Vector((math.cos(a) * r, math.sin(a) * r * flat, z0 + (z1 - z0) * t - .05 * t * math.sin(u * math.pi)))
+    if edge:
+        for u in (0, 1): bent([at(i / rows, u) for i in range(rows + 1)], edge, edge, m, 6)
+        bent([at(1, k / n) for k in range(n + 1)], edge, edge, m, 6)
+        return
+    g = [[at(start + (1 - start) * i / rows, k / n) for k in range(n + 1)] for i in range(rows + 1)]
+    q = [[g[i][k], g[i + 1][k], g[i + 1][k + 1], g[i][k + 1]] for i in range(rows) for k in range(n)]
+    mesh(q, m, True); mesh([f[::-1] for f in q], m, True)
+
+def cape_edge(z0=1.40, z1=.13, w1=.40, y1=.34):
+    n = 24; edge = []
+    for k in range(n + 1): u = k / n * 2 - 1; edge.append(Vector((u * w1, y1 + .035 * math.sin(u * 9 + 1), z1 - .10 * (1 - abs(u)) + .05)))
+    bent(edge, .011, .011, C(), 6)
+
+def jewel(p, r): ball(p, (r, r * .55, r * 1.2), C(), 3)
+
+WHITE = lambda: mat("cloth", "ffffff", "f4f4f4")
+STEEL = lambda: mat("metal", "ffffff")
 
 @model
-def god_leaves():
-    torso([(.02, .37, .31, 0), (.35, .3, .25, 0), (.7, .235, .185, 0), (1.0, .185, .135, 0), (1.3, .21, .145, .01), (1.42, .205, .12, .005), (1.49, .12, .09, 0)], 1.0)
-    rnd = random.Random(3); f = []
-    for k in range(420):  # one leaf over the other
-        z = 1.42 - 1.38 * (k / 420); a = k * 2.399; t = max(0, 1.05 - z); w, d = .195 + .21 * t ** 1.1 * .9, .14 + .2 * t ** 1.1 * .9
-        c, s = math.cos(a), math.sin(a); p = Vector((c * w, s * d, z)); out_ = Vector((c, s, .1)).normalized(); side = Vector((-s, c, 0)); L = .11 * rnd.uniform(.8, 1.2); dn = Vector((c * .28, s * .28, -1)).normalized(); top = p + out_ * .012
-        f += [[top, top + dn * L * .5 - side * L * .3 + out_ * .01, top + dn * L + out_ * .02], [top, top + dn * L + out_ * .02, top + dn * L * .5 + side * L * .3 + out_ * .01]]
-    mesh(f, C("9a9a9a")); mesh([x[::-1] for x in f], C("9a9a9a")); sleeves(.06, .07)
+def god_robe_m():
+    """A long coat over dark trousers, with a cape from one shoulder to the other."""
+    chest("m", C()); coat(1.0, .30, .124, .30, .52, C()); boots("m", C("bcbcbc"), .44); sleeve("m", .056, .068, C(), 0, .45)
+    cape(1.41, .12, .13, .40, .10, .36, C("c4c4c4"))
 @model
-def god_leaves_trim():
-    bent([(math.cos(k * .3927) * .2, math.sin(k * .3927) * .15, 1.0 + .012 * math.sin(k * 2)) for k in range(17)], .02, .02, C(), 6)
-    for k in range(11): a = k * .571; ball((math.cos(a) * .205, math.sin(a) * .155 - .005, 1.44), .024, C(), 2)
+def god_robe_m_second():
+    trousers(C("c4bcc8"))
+    torso([(.98, .070, .106, .014), (1.12, .070, .118, .020), (1.22, .076, .134, .026), (1.30, .076, .136, .028), (1.37, .070, .118, .020), (1.41, .068, .088, .010), (1.44, .062, .064, .004), (1.475, .058, .058, .002)], 0, 0, 40, WHITE())
+    sleeve("m", .040, .056, WHITE(), .9, .72)
+@model
+def god_robe_m_trim():
+    band(1.0, .128, .100, .015, C()); jewel((0, -.112, 1.0), .034); band(1.472, .060, .060, .008, C()); jewel((0, -.075, 1.43), .020)
+    coat(1.0, .30, .124, .30, .52, C(), edge=.010); cuff("m", .45, .068, .010, C()); cape_edge(1.41, .12, .40, .36); round_band("m", .44, .068, .010, C())
+    for s in (-1, 1):
+        bent([(s * .075, -.080, 1.42), (s * .082, -.118, 1.34), (s * .078, -.128, 1.22), (s * .068, -.100, 1.02)], .009, .009, C(), 6)
+        ball((s * .195, -.006, 1.422), (.066, .068, .020), C(), 3)
+@model
+def god_robe_m_skin(): bare("m", False)
 
 @model
-def god_skin():
-    round_((0, .005, 1.44), .062, .13, C(), .056, 18)
+def god_armour_f():
+    """A breastplate, plates at the hips, and steel to above the knee."""
+    m = STEEL(); chest("f", m, 1.05, 1.05); boots("f", m, .50, 1.10)
     for s in (-1, 1):
-        bent([(s * .29, -.1, 1.03), (s * .265, -.2, .965)], .034, .026, C(), 10); ball((s * .255, -.235, .955), (.03, .045, .02), C(), 2, 0, 0, (.2, 0, -s * .3))
-        for k in range(4): bent([(s * (.238 + k * .013), -.265, .955), (s * (.23 + k * .013), -.3, .95), (s * (.228 + k * .013), -.325, .935)], .008, .006, C(), 6)
-        bent([(s * .235, -.235, .955), (s * .215, -.26, .96), (s * .21, -.28, .955)], .009, .006, C(), 6)
+        for k in range(3): ball((s * (.158 + k * .017), 0, 1.402 - k * .040), (.066 - k * .007, .066 - k * .005, .034), m, 3)
+        a = [Vector(p) for p in ARMS[s]]; bent([a[1].lerp(a[2], .15), a[2], a[2].lerp(a[3], .80)], .050, .038, m, 14); ball(a[1].lerp(a[2], .1), .050, m, 2)
+        ball((s * .063, -.055, .505), (.048, .034, .058), m, 3)
+    for k in range(9):
+        a = -math.pi / 2 + (k - 4) * .44
+        if k == 4: continue
+        ball((math.cos(a) * .155, math.sin(a) * .135, .90), (.062, .030, .118), m, 3, 0, 0, (0, 0, a + math.pi / 2))
+@model
+def god_armour_f_second():
+    pleated(1.02, .68, .110, .285, 16, .10, C(), back=.05); chest("f", C(), 1.0, 0, 1.13); cape(1.40, .13, .10, .40, .085, .34, C("c4c4c4"))
+    sleeve("f", .044, .040, WHITE(), .30, .05)
+@model
+def god_armour_f_trim():
+    pleated(1.02, .68, .110, .285, 16, .10, C(), 2, back=.05, start=.91, over=1.012); band(1.045, .106, .086, .013, C()); jewel((0, -.100, 1.045), .030)
+    band(1.445, .044, .046, .009, C()); jewel((0, -.146, 1.27), .030); cape_edge(); round_band("f", .50, .066, .010, C()); cuff("f", .80, .042, .008, C())
+    for s in (-1, 1):
+        bent([(s * .015, -.150, 1.29), (s * .065, -.150, 1.33), (s * .125, -.095, 1.36)], .010, .005, C(), 6); bent([(s * .015, -.148, 1.24), (s * .06, -.140, 1.18), (s * .095, -.090, 1.10)], .008, .004, C(), 6)
+        bent([(s * .100, -.055, 1.395), (s * .160, -.068, 1.410), (s * .222, -.030, 1.395)], .010, .008, C(), 6)
+@model
+def god_armour_f_skin(): bare("f")
+
+@model
+def god_armour_m():
+    m = STEEL(); chest("m", m, 1.07, 1.0); boots("m", m, .52, 1.14)
+    for s in (-1, 1):
+        for k in range(3): ball((s * (.212 + k * .022), 0, 1.415 - k * .050), (.092 - k * .010, .090 - k * .008, .045), m, 3)
+        a = [Vector(p) for p in ARMS_M[s]]; bent([a[1].lerp(a[2], .10), a[2], a[2].lerp(a[3], .80)], .066, .050, m, 14); ball(a[1].lerp(a[2], .05), .062, m, 2)
+        ball((s * .078, -.060, .52), (.062, .042, .070), m, 3)
+        bent([(s * .076, -.004, .84), (s * .080, -.010, .66)], .094, .080, m, 16)
+    for k in range(9): a = -math.pi / 2 + (k - 4) * .42; ball((math.cos(a) * .165, math.sin(a) * .138, .90), (.066, .032, .112), m, 3, 0, 0, (0, 0, a + math.pi / 2))
+@model
+def god_armour_m_second():
+    trousers(C("9a94a2")); sleeve("m", .058, .052, C("9a94a2"), 0, .05); cape(1.42, .10, .14, .44, .11, .38, C())
+    f = [[(-.062, -.150, .98), (.062, -.150, .98), (.085, -.205, .56), (0, -.215, .49), (-.085, -.205, .56)]]; mesh(f, C()); mesh([x[::-1] for x in f], C())
+@model
+def god_armour_m_trim():
+    band(.995, .136, .106, .016, C()); jewel((0, -.120, .995), .036); band(1.445, .062, .060, .012, C()); jewel((0, -.158, 1.30), .036); cape_edge(1.42, .10, .44, .38); cuff("m", .80, .054, .010, C()); round_band("m", .53, .078, .012, C())
+    bent([(-.062, -.151, .98), (-.085, -.206, .56), (0, -.216, .49), (.085, -.206, .56), (.062, -.151, .98)], .008, .008, C(), 6)
+    for s in (-1, 1):
+        bent([(s * .03, -.155, 1.32), (s * .09, -.150, 1.36), (s * .155, -.095, 1.385)], .012, .006, C(), 6); bent([(s * .02, -.146, 1.25), (s * .07, -.138, 1.16), (s * .115, -.095, 1.05)], .009, .005, C(), 6)
+        bent([(s * .130, -.070, 1.415), (s * .212, -.093, 1.430), (s * .300, -.040, 1.405)], .012, .010, C(), 6)
+@model
+def god_armour_m_skin(): bare("m", False)
+
+def leaf_rows(rows, long, wide, m):
+    """Rings of pointed leaves, each ring over the next: (height, reach across, reach deep, how many, how far they stand out)."""
+    f = []
+    for j, (z, w, d, n, lean) in enumerate(rows):
+        for k in range(n):
+            a = (k + .5 * (j % 2)) * math.tau / n; c, s = math.cos(a), math.sin(a)
+            p = Vector((c * w, s * d, z)); out_ = Vector((c, s, 0)).normalized(); side = Vector((-s, c, 0)); L = long * (1 + .10 * math.sin(k * 2.4 + j))
+            on = (Vector((0, 0, -1)) + out_ * lean).normalized(); up = side.cross(on)
+            if up.dot(out_) < 0: up = -up
+            mid = [p, p + on * L * .45 + up * .018, p + on * L + up * .006]
+            for e in (-1, 1): f.append([mid[0] + side * e * wide * .30, mid[0], mid[1], mid[1] + side * e * wide * .5]); f.append([mid[1] + side * e * wide * .5, mid[1], mid[2]])
+    mesh(f, m); mesh([x[::-1] for x in f], m)
+
+@model
+def god_leaves_f():
+    """A dress of leaves, as if the wood itself had sewn it."""
+    chest("f", C("b4b4b4"), 1.0, 0, 1.34)
+    leaf_rows([(1.02, .100, .080, 14, .62), (.97, .128, .102, 16, .66), (.91, .162, .130, 18, .70), (.85, .195, .160, 20, .70)][::-1], .185, .085, C("d0d0d0"))
+    leaf_rows([(1.36, .130, .088, 14, .16), (1.30, .145, .118, 16, .02)], .085, .050, C("e4e4e4"))
+    cape(1.38, .30, .10, .34, .085, .30, C("8c8c8c")); boots("f", C("9c9c9c"), .34, .96)
+@model
+def god_leaves_f_second():
+    pleated(1.0, .70, .108, .250, 12, .08, WHITE(), back=.03); sleeve("f", .040, .088, WHITE(), .70, .55)
+@model
+def god_leaves_f_trim():
+    for k in range(12): a = k * math.tau / 12; ball((math.cos(a) * .106, math.sin(a) * .086, 1.02 + .008 * (k % 2)), .021, C(), 2)
+    for s in (-1, 1):
+        for k in range(5): a = k * math.tau / 5; ball((s * .150 + math.cos(a) * .026, -.030 + math.sin(a) * .010, 1.410 + math.sin(a) * .024), (.019, .012, .019), C(), 2)
+    cuff("f", .55, .089, .008, C()); round_band("f", .34, .056, .010, C())
+@model
+def god_leaves_f_skin(): bare("f")
+
+@model
+def god_leaves_m():
+    chest("m", C("b0b0b0")); boots("m", C("8c8c8c"), .46)
+    leaf_rows([(1.0, .124, .096, 14, .46), (.93, .150, .118, 16, .46), (.84, .180, .145, 18, .44), (.74, .208, .170, 20, .40)][::-1], .22, .100, C("d0d0d0"))
+    leaf_rows([(1.42, .150, .078, 14, .50), (1.36, .185, .110, 16, .30)][::-1], .13, .080, C("e4e4e4")); cape(1.41, .20, .13, .38, .10, .34, C("8c8c8c"))
+@model
+def god_leaves_m_second():
+    trousers(C("c8b8a4")); sleeve("m", .050, .046, WHITE(), 0, .10)
+@model
+def god_leaves_m_trim():
+    band(1.0, .130, .102, .014, C()); jewel((0, -.112, 1.0), .032); round_band("m", .46, .068, .010, C()); round_band("m", .30, .062, .007, C()); cuff("m", .30, .046, .010, C())
+    jewel((0, -.120, 1.37), .024)
+@model
+def god_leaves_m_skin(): bare("m", False)
 
 H = Vector((0, 0, 1.655))
 def head(jaw=1.0, brow=1.0, nose=1.0):
@@ -1642,21 +1775,16 @@ def god_head_orc():
     for s in (-1, 1): bent([H + Vector((s * .074, .0, -.01)), H + Vector((s * .11, .02, .01)), H + Vector((s * .14, .04, .02))], .02, .003, C(), 8)
 @model
 def god_head_lizard():
-    o = ball((0, 0, 0), 1, C("a8a8a8"), 5)
-    def shape(p):
-        x, y, z = p; r = Vector((x * .082, y * .1, z * .092))
-        if y < 0: k = max(0, -y) ** 2.2; r.y -= .11 * k * math.exp(-((z + .2) / .5) ** 2); r.x *= 1 - .28 * k; r.z = r.z * (1 - .3 * k) - .018 * k
-        r.y += .008 * math.exp(-(x / .9) ** 2 - ((z + .33) / .03) ** 2) * (y < 0)
-        r.z += .016 * (math.exp(-((abs(x) - .55) / .2) ** 2 - ((y + .35) / .25) ** 2) if z > 0 else 0)
-        return r
-    sculpt(o, shape); o.matrix_world = Matrix.Translation(H)
-    rnd = random.Random(2)
-    for k in range(60): a, b = rnd.uniform(0, math.pi), rnd.uniform(.2, 1.3); p = Vector((math.cos(a) * math.sin(b), math.sin(a) * math.sin(b), math.cos(b))); ball(H + Vector((p.x * .083, p.y * .101, p.z * .093)), .006, C(), 1)
+    """Dragon-blooded: fins for ears, and scales over the brow and the cheeks."""
+    head(1.05, .9, .5); m = C("8c8c8c")
+    for s in (-1, 1):
+        for k in range(3): bent([H + Vector((s * .072, .004, -.002 - k * .014)), H + Vector((s * (.118 + .012 * (1 - k)), .032, .034 - k * .034)), H + Vector((s * (.150 - k * .014), .056, .066 - k * .052))], .014, .002, m, 6)
+        for x, z in ((.058, -.050), (.066, -.030), (.069, -.012), (.050, -.064)): ball(H + Vector((s * x, -.083 * math.sqrt(max(0, 1 - (x / .083) ** 2)) + .004, z)), (.0075, .005, .0062), m, 1)
+    for k in range(5): ball(H + Vector(((k - 2) * .013, -.080 + .002 * abs(k - 2), .056 + .006 * (k % 2))), (.0068, .004, .0072), m, 1)
 @model
 def god_head_insect():
-    o = ball((0, 0, 0), 1, C("b0b0b0"), 4)
-    sculpt(o, lambda p: Vector((p.x * .088 * (1 - .42 * max(0, -p.z) ** 1.2), p.y * .082, p.z * .118)) + Vector((0, -.012 * math.exp(-(p.x / .25) ** 2) * (p.y < 0), 0))); o.matrix_world = Matrix.Translation(H)
-    for s in (-1, 1): bent([H + Vector((s * .03, -.06, -.085)), H + Vector((s * .045, -.09, -.12)), H + Vector((s * .012, -.105, -.145))], .014, .003, C(), 8)
+    head(.86, .6, .5)
+    for s in (-1, 1): bent([H + Vector((s * .070, -.010, -.060)), H + Vector((s * .062, -.052, -.082)), H + Vector((s * .036, -.082, -.092))], .012, .003, C("6c6c6c"), 7)
 def lock(points, wide, thick, middle=None, steps=9):
     """A flat strand of hair that ends in a point, its edge towards the middle of the head."""
     P = [Vector(p) for p in points]
@@ -1705,6 +1833,22 @@ def god_hair():
     lock([at(.0, .0, .112), at(.012, -.022, .140), at(.034, -.052, .146), at(.050, -.078, .128)], .010, .005)  # one that never lies flat
 
 @model
+def god_hair_m():
+    """Short and wild: swept to one side in front, standing out behind."""
+    scalp()
+    at = lambda x, y, z: H + Vector((x, y, z))
+    for x0, x1, z1, w in ((.030, -.030, .022, .021), (.038, .002, .014, .020), (.044, .034, .010, .020), (.050, .060, .004, .019), (.010, -.054, .012, .021), (-.010, -.074, .000, .018), (-.030, -.084, .006, .020)):
+        lock([at(x0 * .8, .0, .116), at(x0 * 1.0, -.075, .122), at((x0 + x1) * .5, -.112, .080), at(x1, -.102, z1)], w, .012)
+    for s in (-1, 1):
+        lock([at(s * .04, -.0, .112), at(s * .092, -.045, .080), at(s * .098, -.058, .010), at(s * .090, -.070, -.050)], .019, .011)
+        lock([at(s * .04, .01, .112), at(s * .100, -.01, .070), at(s * .112, -.01, .000), at(s * .122, -.02, -.050)], .023, .012)
+    rnd = random.Random(4)
+    for row, (z, r, n) in enumerate(((.085, .060, 6), (.050, .088, 8), (-.005, .098, 9), (-.05, .088, 8))):
+        for k in range(n):
+            a = math.pi * (k + .5 * (row % 2)) / (n - .5); c, d = math.cos(a), math.sin(a); L = rnd.uniform(.055, .085)
+            lock([at(c * r * .7, d * r * .7 + .01, z + .035), at(c * r * 1.08, d * r * 1.05 + .012, z + .012), at(c * (r + L * .75), d * (r + L * .75) + .014, z - .035 + .02 * (row < 2))], .030, .015, None, 6)
+
+@model
 def god_hair_long():
     at = lambda x, y, z: H + Vector((x, y, z))
     for k in range(13):
@@ -1712,41 +1856,42 @@ def god_hair_long():
         lock([at(c * .085, d * .085 + .01, .03), at(c * .125, d * .125 + .02, -.13), at(c * .135 + w * .5, d * .13 + .055, -.32), at(c * .175 + w, d * .11 + .11, -.50 - .10 * d - .03 * (k % 2))], .036, .015, at(0, 0, -.15), 10)
 @model
 def god_beard():
-    m = mat("fur", "ffffff", "8a8a8a")
-    for k in range(15): x = (k - 7) / 7; bent([H + Vector((x * .068, -.045 - .035 * (1 - x * x), -.055 - .0 * abs(x))), H + Vector((x * .066, -.085 - .02 * (1 - x * x), -.13)), H + Vector((x * .03, -.105, -.27 + .1 * abs(x)))], .019, .004, m, 7)
-    for s in (-1, 1): bent([H + Vector((0, -.108, -.04)), H + Vector((s * .03, -.108, -.047)), H + Vector((s * .058, -.09, -.075))], .009, .004, m, 6)
+    at = lambda x, y, z: H + Vector((x, y, z))
+    for k in range(11):
+        x = (k - 5) / 5; lock([at(x * .070, -.030 - .040 * (1 - x * x), -.030 - .035 * (1 - x * x)), at(x * .078, -.075 - .035 * (1 - x * x), -.105), at(x * .064, -.095 - .02 * (1 - x * x), -.175), at(x * .030, -.098, -.235 + .07 * abs(x))], .024, .013, at(0, .05, -.10))
+    for s in (-1, 1): lock([at(0, -.090, -.050), at(s * .028, -.102, -.053), at(s * .055, -.092, -.080), at(s * .074, -.080, -.120)], .012, .010, at(0, .05, -.06))
 @model
 def god_ears_beast():
-    for s in (-1, 1): 
-        o = ball((0, 0, 0), 1, mat("fur", "ffffff", "8a8a8a"), 3); sculpt(o, lambda p: Vector((p.x * .03 * (1 - .5 * max(p.z, 0)), p.y * .014 + (.008 if abs(p.x) < .5 and p.y < 0 else 0), p.z * .055))); o.matrix_world = Matrix.Translation(H + Vector((s * .055, .01, .12))) @ Euler((0, s * .35, 0)).to_matrix().to_4x4()
+    """Tall ears with a tuft."""
+    m = mat("cloth", "ffffff", "e8e8e8"); at = lambda x, y, z: H + Vector((x, y, z))
+    for s in (-1, 1):
+        for dx, w, h in ((0, .034, .235), (.012, .024, .205), (-.012, .024, .200)): lock([at(s * (.050 + dx), .012, .080), at(s * (.070 + dx * 1.6), .010, .135), at(s * (.088 + dx * 1.4), .008, .185), at(s * (.098 + dx), .004, h)], w, .014, at(s * .05, .3, .1))
 @model
 def god_crest():
-    for k in range(7): a = k * .33 - .1; p = Vector((0, -.04 + math.sin(a) * .1, math.cos(a) * .088)); q = H + p; w = Vector((0, p.y + .05, p.z)).normalized() * (.075 - .006 * abs(k - 2)); f = [q - Vector((0, .02, 0)), q + Vector((0, .025, -.01)), q + w + Vector((0, .02, 0))]; mesh([f, f[::-1]], C())
+    """Horns that sweep back, and spines where others have hair."""
+    scalp(); at = lambda x, y, z: H + Vector((x, y, z))
+    for s in (-1, 1):
+        for k in range(4): lock([at(s * .045, -.01 + k * .016, .105 - k * .02), at(s * .096, .01 + k * .022, .070 - k * .030), at(s * .118, .060 + k * .022, .020 - k * .036), at(s * (.112 - k * .012), .125 + k * .006, -.020 - k * .040)], .026, .014)
+        lock([at(s * .030, -.060, .098), at(s * .080, -.058, .066), at(s * .092, -.050, .0), at(s * .086, -.058, -.060)], .018, .010)
+    for k in range(6): lock([at(0, -.066 + k * .034, .104 + .012 * math.sin(k * .6)), at(0, -.030 + k * .036, .145 - k * .014), at(0, .030 + k * .032, .172 - k * .034), at(0, .080 + k * .024, .165 - k * .052)], .022, .016)
+    for x in (-.040, -.014, .014, .040): lock([at(x * .7, -.02, .118), at(x, -.080, .098), at(x * 1.15, -.098, .062)], .018, .008)
+@model
+def god_horns():
+    at = lambda x, y, z: H + Vector((x, y, z))
+    for s in (-1, 1): bent([at(s * .052, -.045, .088), at(s * .088, -.010, .145), at(s * .100, .060, .185), at(s * .088, .130, .180), at(s * .080, .170, .205)], .021, .003, C(), 9)
 @model
 def god_feelers():
-    for s in (-1, 1): bent([H + Vector((s * .03, -.04, .1)), H + Vector((s * .06, -.07, .2)), H + Vector((s * .13, -.09, .24)), H + Vector((s * .19, -.07, .2))], .009, .006, C(), 7); ball(H + Vector((s * .19, -.07, .2)), .014, C(), 2)
+    """A shell for a cap, in plates, and two feelers."""
+    scalp(); at = lambda x, y, z: H + Vector((x, y, z))
+    for s in (-1, 1):
+        bent([at(s * .026, -.062, .105), at(s * .050, -.105, .185), at(s * .105, -.120, .225), at(s * .165, -.095, .200)], .009, .006, C(), 7); ball(at(s * .168, -.092, .197), .017, C(), 2)
+        lock([at(s * .020, -.050, .118), at(s * .072, -.082, .078), at(s * .092, -.062, .0), at(s * .072, -.074, -.085)], .030, .012)
+        for k in range(4): lock([at(s * .012, .010, .120 - k * .030), at(s * .085, .035, .088 - k * .036), at(s * .128, .068, .020 - k * .042), at(s * .120, .092, -.050 - k * .042)], .046, .018)
+    lock([at(0, .02, .128), at(0, -.070, .114), at(0, -.108, .066), at(0, -.102, .040)], .030, .012)
+    for k in range(4): lock([at(0, .055, .112 - k * .036), at(0, .118, .070 - k * .044), at(0, .142, .0 - k * .048), at(0, .150, -.060 - k * .050)], .062, .020)
 @model
 def god_tusks():
-    for s in (-1, 1): bent([H + Vector((s * .03, -.09, -.06)), H + Vector((s * .038, -.108, -.04)), H + Vector((s * .036, -.106, -.012))], .008, .001, C(), 6)
-@model
-def god_eyes():
-    for s in (-1, 1): ball(H + Vector((s * .031, -.0725, .013)), (.0125, .008, .0072), C(), 2)
-@model
-def god_pupils():
-    for s in (-1, 1): ball(H + Vector((s * .031, -.0795, .013)), (.0052, .003, .0056), C(), 2)
-@model
-def god_eyes_lizard():
-    for s in (-1, 1): ball(H + Vector((s * .058, -.05, .04)), (.012, .018, .016), C(), 2)
-@model
-def god_pupils_lizard():
-    for s in (-1, 1): ball(H + Vector((s * .0675, -.056, .04)), (.004, .004, .013), C(), 2)
-@model
-def god_eyes_insect():
-    for s in (-1, 1): ball(H + Vector((s * .062, -.045, .02)), (.032, .034, .046), C("8a8a8a"), 2)
-@model
-def god_pupils_insect():
-    for s in (-1, 1):
-        for k in range(14): a, b = k * 2.4, .25 + .8 * k / 14; ball(H + Vector((s * (.062 + .031 * math.cos(b)), -.045 - .034 * math.sin(b) * abs(math.cos(a)), .02 + .046 * math.sin(b) * math.sin(a))), .0045, C(), 1)
+    for s in (-1, 1): bent([H + Vector((s * .020, -.074, -.073)), H + Vector((s * .023, -.085, -.066)), H + Vector((s * .024, -.084, -.046))], .0062, .001, C(), 6)
 
 def emblem(draw):
     """Behind the head, in the plane of the shoulders."""

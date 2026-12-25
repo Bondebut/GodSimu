@@ -33,7 +33,7 @@ void fragment() {
 		}
 	}
 	vec4 c = texture(covers, vec3(UV * (layer == 8.0 ? 5.0 : 2.2), layer));
-	vec3 color = tint.rgb * mix(vec3(1.0), COLOR.rgb, 0.5) * mix(1.0, c.r * 1.3, layer == 10.0 ? 0.0 : 0.4);
+	vec3 color = tint.rgb * mix(vec3(1.0), COLOR.rgb, 0.5) * mix(1.0, c.r * 1.3, layer >= 9.0 ? 0.0 : 0.4);
 	if (hair) { // a ring of light, broken by the locks
 		float ring = way.y + 0.10 * sin(at.x * 160.0) - 0.42;
 		color = mix(color, min(color * 1.9 + 0.12, vec3(1.0)), smoothstep(0.10, 0.05, abs(ring)) * step(1.6, at.y) * 0.75);
